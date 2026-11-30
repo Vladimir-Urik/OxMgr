@@ -5,8 +5,9 @@ export type AnsiStyle = {
 };
 
 // ESC-prefixed CSI, or a bare "[32m" when the ESC byte was stripped in transit.
-// Require a digit for the bare form so log text like "[Nest]" is left alone.
-const ANSI_RE = /(?:\x1b\[([0-9;?]*)([A-Za-z])|\[(\d[0-9;?]*)([A-Za-z]))/g;
+// The bare form only accepts SGR ("m") sequences that are not closed by "]", so
+// log text like "[Nest]", "[5m]", "[10s]" or "matrix[3J]" is left alone.
+const ANSI_RE = /\x1b\[([0-9;?]*)([A-Za-z])|\[(\d[0-9;]*)m(?!\])/g;
 
 const PALETTE = [
   "#2e3436", "#cc0000", "#4e9a06", "#c4a000",
@@ -48,7 +49,7 @@ export function parseAnsi(input: string): AnsiSegment[] {
     lastIndex = match.index + match[0].length;
 
     const params = match[1] ?? match[3] ?? "";
-    const final = match[2] ?? match[4] ?? "";
+    const final = match[2] ?? (match[3] !== undefined ? "m" : "");
     if (final !== "m") continue; // strip other CSI sequences instead of showing escape bytes
 
     const codes = (params || "0").split(";").map((s) => parseInt(s, 10) || 0);
@@ -97,4 +98,11 @@ export function parseAnsi(input: string): AnsiSegment[] {
   if (tail) segments.push({ text: tail, style: { ...style } });
   if (segments.length === 0) segments.push({ text: input, style: {} });
   return segments;
+}
+
+/** The text a log line shows on screen, without any escape sequences. */
+export function stripAnsi(input: string): string {
+  return parseAnsi(input)
+    .map((segment) => segment.text)
+    .join("");
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
-import { parseAnsi } from "../ansi";
+import { parseAnsi, stripAnsi } from "../ansi";
 import type { LogLine, ManagedProcess } from "../types";
 import type { LiveState } from "../useLive";
 import { SearchIcon } from "./Icons";
@@ -66,7 +66,8 @@ export function ProcessLogs({ process, followLogs }: Props) {
 
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
-    return needle ? lines.filter((line) => line.text.toLowerCase().includes(needle)) : lines;
+    // Match what is on screen, not the raw text with its colour codes.
+    return needle ? lines.filter((line) => stripAnsi(line.text).toLowerCase().includes(needle)) : lines;
   }, [lines, filter]);
 
   const rendered = useMemo(
@@ -168,10 +169,7 @@ function Check({
 
 /** Returns objects/arrays only, so plain text and JSON scalars keep their ANSI styling. */
 function tryParseJson(text: string): object | null {
-  const plain = parseAnsi(text)
-    .map((segment) => segment.text)
-    .join("")
-    .trim();
+  const plain = stripAnsi(text).trim();
   if (!plain.startsWith("{") && !plain.startsWith("[")) return null;
   try {
     const value: unknown = JSON.parse(plain);
