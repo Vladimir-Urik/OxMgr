@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.7.0
+
+### Added
+
+- The web dashboard's log viewer now renders ANSI colors (16 colors, 256 colors, truecolor and bold, also when the ESC byte was stripped in transit), pretty-prints JSON log lines with colored keys and values (a global Pretty JSON switch plus click to expand or collapse a single line), and adds Wrap, Follow, Timestamps and Pretty JSON controls that are remembered in the browser. The process drawer gained a fullscreen mode (Esc leaves it), a stats toggle, a resize handle with a remembered width, and a compact layout on small screens. Contributed by @aldok10 in [#123](https://github.com/Vladimir-Urik/OxMgr/pull/123).
+- Added a Nix flake (`flake.nix`) for building oxmgr and for a development shell, plus Nix installation instructions in the README. Thanks to @b6d5b38e0d7ae6bd0d951815cd92df43 in [#119](https://github.com/Vladimir-Urik/OxMgr/pull/119) and [#122](https://github.com/Vladimir-Urik/OxMgr/pull/122).
+
+### Fixed
+
+- The build failed with `sysinfo` `0.40`, whose `System::new_all()` now returns a `Result`; the daemon handles the error instead of failing to compile. Fixed by @aldok10 in [#123](https://github.com/Vladimir-Urik/OxMgr/pull/123).
+- In the dashboard log viewer, bracketed log text such as `[5m]`, `[10s]` or `[2h]` is no longer swallowed as an escape sequence, and the log filter matches the text shown on screen instead of the raw line with its color codes (searching `INFO request` now finds a colored `INFO` line). Fixed in [#123](https://github.com/Vladimir-Urik/OxMgr/pull/123).
+
+### Changed
+
+- **Breaking:** `OXMGR_DASHBOARD_PASS` is now always compared as plain text; the supervisord-style `{SHA256}<base64>` and `{SHA512}<base64>` password hashes are no longer accepted. Both the user name and the password are compared in constant time. Set the password through the service manager's environment file with restricted permissions instead of hashing it.
+- The dashboard is now built with Vite 8 (Rolldown) and TypeScript 7; `vite.config.ts` uses `build.rolldownOptions` and `codeSplitting: false` in place of the deprecated `rollupOptions` and `inlineDynamicImports`. The embedded `app.js` and `app.css` keep their fixed names.
+
+### Dependencies
+
+- Bumped `croner` from `4.0.2` to `5.0.1`. croner 5 rejects cron patterns that used to run on an unintended schedule: weekday names (`MON`…`SUN`) are only accepted in the day-of-week field, month names only in the month field, and a bare `L` in the day-of-week field is an error. A `cron_restart` pattern relying on the old behaviour no longer schedules restarts: the daemon logs `failed to calculate next cron restart` and keeps the process running without them.
+- Bumped `nix` from `0.31.3` to `0.32.0`.
+- Refreshed `Cargo.lock` with `cargo update` (among others `sysinfo` `0.40.5`, `clap` `4.6.10`, `toml` `1.2.3+spec-1.1.0`, `regex` `1.13.2`, `anyhow` `1.0.105`, `sha2` `0.11.3`, `json5` `1.3.8`, `flate2` `1.1.11`, `url` `2.5.9`).
+- Bumped `sysinfo` from `0.39.6` to `0.40.1` by @dependabot[bot] in [#114](https://github.com/Vladimir-Urik/OxMgr/pull/114).
+- Bumped `json5` from `1.3.4` to `1.3.7` by @dependabot[bot] in [#115](https://github.com/Vladimir-Urik/OxMgr/pull/115).
+- Dashboard build tooling: bumped `vite` from `7.3.7` to `8.4.0`, `@vitejs/plugin-react` from `5.2.0` to `6.3.0`, `typescript` from `5.9.3` to `7.0.2` and `@types/react` from `19.3.0` to `19.3.3`.
+
+### New Contributors
+
+- @b6d5b38e0d7ae6bd0d951815cd92df43 made their first contribution in [#119](https://github.com/Vladimir-Urik/OxMgr/pull/119).
+
 ## v0.6.0 - 2026-10-27
 
 ### Added

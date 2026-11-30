@@ -11,12 +11,12 @@ export default defineConfig({
     assetsInlineLimit: 1024 * 1024,
     cssCodeSplit: false,
     modulePreload: { polyfill: false },
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         entryFileNames: "assets/app.js",
         chunkFileNames: "assets/app-[name].js",
         assetFileNames: "assets/app[extname]",
-        inlineDynamicImports: true,
+        codeSplitting: false,
       },
     },
   },
