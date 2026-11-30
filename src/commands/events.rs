@@ -53,7 +53,7 @@ async fn run_unix(
 
     let (read_half, _write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
-    let mut line = String::new();
+    let mut line = String::default();
 
     loop {
         line.clear();

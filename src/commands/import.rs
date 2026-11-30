@@ -38,8 +38,7 @@ pub(crate) async fn run(
         start_specs.retain(|spec| {
             spec.name
                 .as_ref()
-                .map(|name| only.iter().any(|selected| selected == name))
-                .unwrap_or(false)
+                .is_some_and(|name| only.iter().any(|selected| selected == name))
         });
     }
 
@@ -123,8 +122,7 @@ fn load_local_specs(source: &str, env: Option<&str>) -> Result<Vec<StartProcessS
     let has_bundle_extension = path
         .extension()
         .and_then(|value| value.to_str())
-        .map(|value| value.eq_ignore_ascii_case("oxpkg"))
-        .unwrap_or(false);
+        .is_some_and(|value| value.eq_ignore_ascii_case("oxpkg"));
 
     if has_bundle_extension && metadata.len() as usize > max_bundle_bytes() + 128 {
         anyhow::bail!(
@@ -645,7 +643,7 @@ mod tests {
             last_metrics_at: None,
             last_started_at: None,
             last_stopped_at: None,
-            config_fingerprint: String::new(),
+            config_fingerprint: String::default(),
             log_date_format: Some("%Y-%m-%d %H:%M:%S".to_string()),
             unified_logs: false,
             cron_restart: None,

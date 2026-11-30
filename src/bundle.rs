@@ -406,6 +406,15 @@ fn decompress_payload(payload: &[u8]) -> Result<Vec<u8>> {
 }
 
 fn validate_service(service: &BundleService) -> Result<()> {
+    validate_service_command(service)?;
+    validate_service_timing(service)?;
+    validate_service_env(service)?;
+    validate_service_hooks(service)?;
+    validate_service_cluster_and_secret(service)
+}
+
+/// Name, program and arguments.
+fn validate_service_command(service: &BundleService) -> Result<()> {
     if service.name.trim().is_empty() {
         anyhow::bail!("service name cannot be empty");
     }
@@ -440,6 +449,11 @@ fn validate_service(service: &BundleService) -> Result<()> {
             MAX_ARG_LEN
         );
     }
+    Ok(())
+}
+
+/// Stop timeout and restart / start delays.
+fn validate_service_timing(service: &BundleService) -> Result<()> {
     if service.stop_timeout_secs == 0 || service.stop_timeout_secs > MAX_STOP_TIMEOUT_SECS {
         anyhow::bail!(
             "service '{}' has invalid stop_timeout_secs {}",
@@ -461,6 +475,11 @@ fn validate_service(service: &BundleService) -> Result<()> {
             MAX_DELAY_SECS
         );
     }
+    Ok(())
+}
+
+/// Environment variable count, keys and values.
+fn validate_service_env(service: &BundleService) -> Result<()> {
     if service.env.len() > MAX_ENV_VARS {
         anyhow::bail!(
             "service '{}' exceeds max env var count {}",
@@ -482,7 +501,11 @@ fn validate_service(service: &BundleService) -> Result<()> {
             );
         }
     }
+    Ok(())
+}
 
+/// Health check and pre-reload commands.
+fn validate_service_hooks(service: &BundleService) -> Result<()> {
     if let Some(health) = service.health_check.as_ref() {
         if health.command.trim().is_empty() || health.command.len() > MAX_PROGRAM_LEN {
             anyhow::bail!("service '{}' has invalid health command", service.name);
@@ -496,7 +519,11 @@ fn validate_service(service: &BundleService) -> Result<()> {
             anyhow::bail!("service '{}' has invalid pre_reload_cmd", service.name);
         }
     }
+    Ok(())
+}
 
+/// Cluster settings and the pull secret hash.
+fn validate_service_cluster_and_secret(service: &BundleService) -> Result<()> {
     if !service.cluster_mode && service.cluster_instances.is_some() {
         anyhow::bail!(
             "service '{}' sets cluster_instances without cluster_mode",
@@ -513,7 +540,6 @@ fn validate_service(service: &BundleService) -> Result<()> {
             anyhow::bail!("service '{}' has invalid pull_secret_hash", service.name);
         }
     }
-
     Ok(())
 }
 
@@ -533,8 +559,7 @@ fn is_safe_env_key(key: &str) -> bool {
 fn now_epoch_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_secs())
-        .unwrap_or(0)
+        .map_or(0, |value| value.as_secs())
 }
 
 #[cfg(test)]
@@ -718,8 +743,8 @@ mod tests {
             status: ProcessStatus::Running,
             desired_state: DesiredState::Running,
             last_exit_code: None,
-            stdout_log: PathBuf::from("/tmp/api.out.log"),
-            stderr_log: PathBuf::from("/tmp/api.err.log"),
+            stdout_log: PathBuf::from("logs/api.out.log"),
+            stderr_log: PathBuf::from("logs/api.err.log"),
             health_check: None,
             health_status: HealthStatus::Unknown,
             health_failures: 0,
@@ -733,7 +758,7 @@ mod tests {
             last_metrics_at: None,
             last_started_at: None,
             last_stopped_at: None,
-            config_fingerprint: String::new(),
+            config_fingerprint: String::default(),
             log_date_format: Some("%Y-%m-%d %H:%M:%S".to_string()),
             unified_logs: false,
             cron_restart: None,

@@ -36,8 +36,7 @@ pub(crate) async fn run(
         specs.retain(|spec| {
             spec.name
                 .as_ref()
-                .map(|name| only.iter().any(|selected| selected == name))
-                .unwrap_or(false)
+                .is_some_and(|name| only.iter().any(|selected| selected == name))
         });
     }
     specs = order_specs_for_start(specs);
@@ -221,36 +220,48 @@ fn process_matches_spec(existing: &ManagedProcess, desired: &StartProcessSpec) -
         return existing.config_fingerprint == desired.config_fingerprint();
     }
 
-    let desired_cmd = match split_command_line(&desired.command) {
-        Ok(value) => value,
-        Err(_) => return false,
+    // Records saved before fingerprints existed: compare the fields directly.
+    let Ok((command, args)) = split_command_line(&desired.command) else {
+        return false;
     };
+    existing.command == command
+        && existing.args == args
+        && restart_settings_match(existing, desired)
+        && watch_settings_match(existing, desired)
+        && runtime_settings_match(existing, desired)
+}
 
-    existing.command == desired_cmd.0
-        && existing.args == desired_cmd.1
-        && existing.restart_policy == desired.restart_policy
+fn restart_settings_match(existing: &ManagedProcess, desired: &StartProcessSpec) -> bool {
+    existing.restart_policy == desired.restart_policy
         && existing.max_restarts == desired.max_restarts
         && existing.crash_restart_limit == desired.crash_restart_limit
-        && existing.cwd == desired.cwd
         && existing.health_check == desired.health_check
         && existing.stop_signal == desired.stop_signal
         && existing.stop_timeout_secs == desired.stop_timeout_secs
         && existing.restart_delay_secs == desired.restart_delay_secs
         && existing.start_delay_secs == desired.start_delay_secs
-        && existing.watch == desired.watch
+        && existing.wait_ready == desired.wait_ready
+        && existing.ready_timeout_secs == desired.ready_timeout_secs
+        && existing.pre_reload_cmd == desired.pre_reload_cmd
+}
+
+fn watch_settings_match(existing: &ManagedProcess, desired: &StartProcessSpec) -> bool {
+    existing.watch == desired.watch
         && existing.watch_paths == desired.watch_paths
         && existing.ignore_watch == desired.ignore_watch
         && existing.watch_delay_secs == desired.watch_delay_secs
+}
+
+fn runtime_settings_match(existing: &ManagedProcess, desired: &StartProcessSpec) -> bool {
+    existing.cwd == desired.cwd
         && existing.cluster_mode == desired.cluster_mode
         && existing.cluster_instances == desired.cluster_instances
         && existing.namespace == desired.namespace
         && existing.resource_limits == desired.resource_limits
         && existing.git_repo == desired.git_repo
         && existing.git_ref == desired.git_ref
-        && existing.pre_reload_cmd == desired.pre_reload_cmd
         && existing.reuse_port == desired.reuse_port
-        && existing.wait_ready == desired.wait_ready
-        && existing.ready_timeout_secs == desired.ready_timeout_secs
+        && existing.schedule == desired.schedule
 }
 
 fn spec_name(spec: &StartProcessSpec) -> &str {
@@ -443,7 +454,7 @@ mod tests {
             last_metrics_at: None,
             last_started_at: None,
             last_stopped_at: None,
-            config_fingerprint: String::new(),
+            config_fingerprint: String::default(),
             log_date_format: Some("%Y-%m-%d %H:%M:%S".to_string()),
             unified_logs: desired.unified_logs,
             cron_restart: None,

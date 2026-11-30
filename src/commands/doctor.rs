@@ -49,188 +49,186 @@ pub(crate) async fn run(config: &AppConfig) -> Result<()> {
     println!("API: {}", config.api_addr);
     println!();
 
-    let mut passed = 0_usize;
-    let mut warned = 0_usize;
-    let mut failed = 0_usize;
+    let mut report = Report::default();
+    check_layout(&mut report, config);
+    let daemon_addr_resolved = check_address(&mut report, "daemon_addr", &config.daemon_addr);
+    let api_addr_resolved = check_address(&mut report, "api_addr", &config.api_addr);
+    let persisted_state = check_state_file(&mut report, &config.state_path);
+    if daemon_addr_resolved {
+        check_daemon(&mut report, config).await;
+    }
+    if api_addr_resolved {
+        check_api(&mut report, config).await;
+    }
+    check_host(&mut report, config, &persisted_state);
 
-    let mut record = |status: DoctorStatus, name: &str, detail: String| {
+    println!();
+    println!(
+        "Summary: {} ok, {} warning(s), {} failure(s)",
+        report.passed, report.warned, report.failed
+    );
+
+    if report.failed > 0 {
+        anyhow::bail!("doctor reported failures");
+    }
+
+    Ok(())
+}
+
+/// Prints each check and counts the results.
+#[derive(Default)]
+struct Report {
+    passed: usize,
+    warned: usize,
+    failed: usize,
+}
+
+impl Report {
+    fn record(&mut self, status: DoctorStatus, name: &str, detail: String) {
         print_doctor_check(status, name, detail);
-        match status {
-            DoctorStatus::Ok => passed = passed.saturating_add(1),
-            DoctorStatus::Warn => warned = warned.saturating_add(1),
-            DoctorStatus::Fail => failed = failed.saturating_add(1),
+        let counter = match status {
+            DoctorStatus::Ok => &mut self.passed,
+            DoctorStatus::Warn => &mut self.warned,
+            DoctorStatus::Fail => &mut self.failed,
+        };
+        *counter = counter.saturating_add(1);
+    }
+}
+
+/// Home and log directories exist and are writable.
+fn check_layout(report: &mut Report, config: &AppConfig) {
+    for (name, path) in [("base_dir", &config.base_dir), ("log_dir", &config.log_dir)] {
+        if path.exists() {
+            report.record(DoctorStatus::Ok, name, format!("{}", path.display()));
+        } else {
+            report.record(
+                DoctorStatus::Fail,
+                name,
+                format!("missing path {}", path.display()),
+            );
         }
-    };
-
-    if config.base_dir.exists() {
-        record(
-            DoctorStatus::Ok,
-            "base_dir",
-            format!("{}", config.base_dir.display()),
-        );
-    } else {
-        record(
-            DoctorStatus::Fail,
-            "base_dir",
-            format!("missing path {}", config.base_dir.display()),
-        );
     }
-
-    if config.log_dir.exists() {
-        record(
-            DoctorStatus::Ok,
-            "log_dir",
-            format!("{}", config.log_dir.display()),
-        );
-    } else {
-        record(
-            DoctorStatus::Fail,
-            "log_dir",
-            format!("missing path {}", config.log_dir.display()),
-        );
+    for (name, path) in [
+        ("base_write", &config.base_dir),
+        ("log_write", &config.log_dir),
+    ] {
+        match check_directory_writable(path) {
+            Ok(()) => report.record(DoctorStatus::Ok, name, "directory is writable".to_string()),
+            Err(err) => report.record(DoctorStatus::Fail, name, err.to_string()),
+        }
     }
+}
 
-    match check_directory_writable(&config.base_dir) {
-        Ok(()) => record(
-            DoctorStatus::Ok,
-            "base_write",
-            "directory is writable".to_string(),
-        ),
-        Err(err) => record(DoctorStatus::Fail, "base_write", err.to_string()),
-    }
-
-    match check_directory_writable(&config.log_dir) {
-        Ok(()) => record(
-            DoctorStatus::Ok,
-            "log_write",
-            "directory is writable".to_string(),
-        ),
-        Err(err) => record(DoctorStatus::Fail, "log_write", err.to_string()),
-    }
-
-    let daemon_addr_resolved = match resolve_socket_addr(&config.daemon_addr) {
+/// Whether `addr` resolves; records the result under `name`.
+fn check_address(report: &mut Report, name: &str, addr: &str) -> bool {
+    match resolve_socket_addr(addr) {
         Ok(resolved) => {
-            record(DoctorStatus::Ok, "daemon_addr", resolved);
+            report.record(DoctorStatus::Ok, name, resolved);
             true
         }
         Err(err) => {
-            record(DoctorStatus::Fail, "daemon_addr", err.to_string());
+            report.record(DoctorStatus::Fail, name, err.to_string());
             false
         }
-    };
+    }
+}
 
-    let api_addr_resolved = match resolve_socket_addr(&config.api_addr) {
-        Ok(resolved) => {
-            record(DoctorStatus::Ok, "api_addr", resolved);
-            true
-        }
-        Err(err) => {
-            record(DoctorStatus::Fail, "api_addr", err.to_string());
-            false
-        }
-    };
-
-    let persisted_state = match inspect_state_file(&config.state_path) {
+fn check_state_file(report: &mut Report, path: &Path) -> PersistedState {
+    match inspect_state_file(path) {
         Ok((status, detail, state)) => {
-            record(status, "state_file", detail);
+            report.record(status, "state_file", detail);
             state
         }
         Err(err) => {
-            record(DoctorStatus::Fail, "state_file", err.to_string());
+            report.record(DoctorStatus::Fail, "state_file", err.to_string());
             PersistedState::default()
         }
-    };
+    }
+}
 
-    if daemon_addr_resolved {
-        match send_request(config, &IpcRequest::Ping).await {
-            Ok(response) if response.ok => {
-                record(
+async fn check_daemon(report: &mut Report, config: &AppConfig) {
+    match send_request(config, &IpcRequest::Ping).await {
+        Ok(response) if response.ok => {
+            report.record(
+                DoctorStatus::Ok,
+                "daemon_ping",
+                "daemon responded".to_string(),
+            );
+            match send_request(config, &IpcRequest::List).await {
+                Ok(response) if response.ok => report.record(
                     DoctorStatus::Ok,
-                    "daemon_ping",
-                    "daemon responded".to_string(),
-                );
-
-                match send_request(config, &IpcRequest::List).await {
-                    Ok(response) if response.ok => record(
-                        DoctorStatus::Ok,
-                        "daemon_list",
-                        format!("{} managed process(es)", response.processes.len()),
-                    ),
-                    Ok(response) => record(DoctorStatus::Fail, "daemon_list", response.message),
-                    Err(err) => record(DoctorStatus::Fail, "daemon_list", err.to_string()),
-                }
+                    "daemon_list",
+                    format!("{} managed process(es)", response.processes.len()),
+                ),
+                Ok(response) => report.record(DoctorStatus::Fail, "daemon_list", response.message),
+                Err(err) => report.record(DoctorStatus::Fail, "daemon_list", err.to_string()),
             }
-            Ok(response) => record(DoctorStatus::Fail, "daemon_ping", response.message),
-            Err(err) => match probe_bind_status(&config.daemon_addr) {
-                Ok(BindStatus::Free) => record(
-                    DoctorStatus::Warn,
-                    "daemon_ping",
-                    format!("daemon not reachable ({err})"),
-                ),
-                Ok(BindStatus::Occupied) => record(
-                    DoctorStatus::Fail,
-                    "daemon_ping",
-                    format!("daemon address is occupied but not responding ({err})"),
-                ),
-                Ok(BindStatus::Unavailable) => record(
-                    DoctorStatus::Fail,
-                    "daemon_ping",
-                    format!("daemon address is not bindable ({err})"),
-                ),
-                Err(bind_err) => record(
-                    DoctorStatus::Fail,
-                    "daemon_ping",
-                    format!("{err}; bind probe failed: {bind_err}"),
-                ),
-            },
+        }
+        Ok(response) => report.record(DoctorStatus::Fail, "daemon_ping", response.message),
+        Err(err) => {
+            let (status, detail) = explain_unreachable(
+                &config.daemon_addr,
+                &err,
+                "daemon not reachable",
+                "daemon address is occupied but not responding",
+                "daemon address is not bindable",
+            );
+            report.record(status, "daemon_ping", detail);
         }
     }
+}
 
-    if api_addr_resolved {
-        match probe_metrics_endpoint(&config.api_addr).await {
-            Ok(detail) => record(DoctorStatus::Ok, "api_metrics", detail),
-            Err(err) => match probe_bind_status(&config.api_addr) {
-                Ok(BindStatus::Free) => record(
-                    DoctorStatus::Warn,
-                    "api_metrics",
-                    format!("webhook API not reachable ({err})"),
-                ),
-                Ok(BindStatus::Occupied) => record(
-                    DoctorStatus::Fail,
-                    "api_metrics",
-                    format!("API address is occupied but /metrics probe failed ({err})"),
-                ),
-                Ok(BindStatus::Unavailable) => record(
-                    DoctorStatus::Fail,
-                    "api_metrics",
-                    format!("API address is not bindable ({err})"),
-                ),
-                Err(bind_err) => record(
-                    DoctorStatus::Fail,
-                    "api_metrics",
-                    format!("{err}; bind probe failed: {bind_err}"),
-                ),
-            },
+async fn check_api(report: &mut Report, config: &AppConfig) {
+    match probe_metrics_endpoint(&config.api_addr).await {
+        Ok(detail) => report.record(DoctorStatus::Ok, "api_metrics", detail),
+        Err(err) => {
+            let (status, detail) = explain_unreachable(
+                &config.api_addr,
+                &err,
+                "webhook API not reachable",
+                "API address is occupied but /metrics probe failed",
+                "API address is not bindable",
+            );
+            report.record(status, "api_metrics", detail);
         }
     }
+}
 
+/// Tells "nothing listens" (a warning) from "something else holds the port" or
+/// "the address cannot be bound" (failures) after a connection attempt failed.
+fn explain_unreachable(
+    addr: &str,
+    err: &anyhow::Error,
+    free: &str,
+    occupied: &str,
+    unavailable: &str,
+) -> (DoctorStatus, String) {
+    match probe_bind_status(addr) {
+        Ok(BindStatus::Free) => (DoctorStatus::Warn, format!("{free} ({err})")),
+        Ok(BindStatus::Occupied) => (DoctorStatus::Fail, format!("{occupied} ({err})")),
+        Ok(BindStatus::Unavailable) => (DoctorStatus::Fail, format!("{unavailable} ({err})")),
+        Err(bind_err) => (
+            DoctorStatus::Fail,
+            format!("{err}; bind probe failed: {bind_err}"),
+        ),
+    }
+}
+
+/// Service manager, cgroups, git pull setup and the log policy.
+fn check_host(report: &mut Report, config: &AppConfig, state: &PersistedState) {
     let service_system = resolve_init_system();
-    let (service_unit_status, service_unit_detail) = inspect_service_definition(service_system);
-    record(service_unit_status, "service_unit", service_unit_detail);
-    let (service_runtime_status, service_runtime_detail) = inspect_service_runtime(service_system);
-    record(
-        service_runtime_status,
-        "service_runtime",
-        service_runtime_detail,
-    );
+    let (status, detail) = inspect_service_definition(service_system);
+    report.record(status, "service_unit", detail);
+    let (status, detail) = inspect_service_runtime(service_system);
+    report.record(status, "service_runtime", detail);
 
-    let (cgroup_status, cgroup_detail) = inspect_cgroup_support(&persisted_state.processes);
-    record(cgroup_status, "cgroup", cgroup_detail);
+    let (status, detail) = inspect_cgroup_support(&state.processes);
+    report.record(status, "cgroup", detail);
 
-    let (git_pull_status, git_pull_detail) = inspect_git_pull_setup(&persisted_state.processes);
-    record(git_pull_status, "git_pull", git_pull_detail);
+    let (status, detail) = inspect_git_pull_setup(&state.processes);
+    report.record(status, "git_pull", detail);
 
-    record(
+    report.record(
         DoctorStatus::Ok,
         "log_policy",
         format!(
@@ -240,18 +238,6 @@ pub(crate) async fn run(config: &AppConfig) -> Result<()> {
             config.log_rotation.max_age_days
         ),
     );
-
-    println!();
-    println!(
-        "Summary: {} ok, {} warning(s), {} failure(s)",
-        passed, warned, failed
-    );
-
-    if failed > 0 {
-        anyhow::bail!("doctor reported failures");
-    }
-
-    Ok(())
 }
 
 fn print_doctor_check(status: DoctorStatus, name: &str, detail: impl AsRef<str>) {
@@ -299,8 +285,7 @@ fn resolve_socket_addr(addr: &str) -> Result<String> {
 fn check_directory_writable(path: &Path) -> Result<()> {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |duration| duration.as_nanos());
     let probe = path.join(format!(".oxmgr-doctor-{nonce}.tmp"));
 
     let mut file = fs::OpenOptions::new()
@@ -318,10 +303,8 @@ fn check_directory_writable(path: &Path) -> Result<()> {
 
 fn probe_bind_status(addr: &str) -> Result<BindStatus> {
     match TcpListener::bind(addr) {
-        Ok(listener) => {
-            drop(listener);
-            Ok(BindStatus::Free)
-        }
+        // The probe listener is closed again when the match arm ends.
+        Ok(_listener) => Ok(BindStatus::Free),
         Err(err) if err.kind() == ErrorKind::AddrInUse => Ok(BindStatus::Occupied),
         Err(err)
             if err.kind() == ErrorKind::AddrNotAvailable
@@ -530,8 +513,7 @@ fn inspect_cgroup_support(processes: &[ManagedProcess]) -> (DoctorStatus, String
             process
                 .resource_limits
                 .as_ref()
-                .map(|limits| limits.cgroup_enforce)
-                .unwrap_or(false)
+                .is_some_and(|limits| limits.cgroup_enforce)
         })
         .collect();
     if requiring.is_empty() {
@@ -730,13 +712,15 @@ mod tests {
             BindStatus::Occupied
         );
 
-        let free_listener =
-            TcpListener::bind("127.0.0.1:0").expect("failed to bind free probe port");
-        let free_addr = free_listener
-            .local_addr()
-            .expect("failed to read free listener address")
-            .to_string();
-        drop(free_listener);
+        // Bind a free port and release it when the block ends.
+        let free_addr = {
+            let free_listener =
+                TcpListener::bind("127.0.0.1:0").expect("failed to bind free probe port");
+            free_listener
+                .local_addr()
+                .expect("failed to read free listener address")
+                .to_string()
+        };
         assert_eq!(
             probe_bind_status(&free_addr).expect("expected free bind probe success"),
             BindStatus::Free
@@ -811,8 +795,8 @@ mod tests {
             status: ProcessStatus::Stopped,
             desired_state: crate::process::DesiredState::Stopped,
             last_exit_code: None,
-            stdout_log: PathBuf::from("/tmp/stdout.log"),
-            stderr_log: PathBuf::from("/tmp/stderr.log"),
+            stdout_log: PathBuf::from("logs/stdout.log"),
+            stderr_log: PathBuf::from("logs/stderr.log"),
             health_check: None,
             health_status: crate::process::HealthStatus::Unknown,
             health_failures: 0,
@@ -826,7 +810,7 @@ mod tests {
             last_metrics_at: None,
             memory_bytes: 0,
             cpu_percent: 0.0,
-            config_fingerprint: String::new(),
+            config_fingerprint: String::default(),
             log_date_format: Some("%Y-%m-%d %H:%M:%S".to_string()),
             unified_logs: false,
             cron_restart: None,
