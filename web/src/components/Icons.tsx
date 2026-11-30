@@ -46,6 +46,18 @@ export const InfoIcon = (p: SVGProps<SVGSVGElement>) => (
 export const LogoutIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg>
 );
+export const MaximizeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M16 3h3a2 2 0 0 1 2 2v3" /><path d="M8 21H5a2 2 0 0 1-2-2v-3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /></svg>
+);
+export const MinimizeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><path d="M8 3v3a2 2 0 0 1-2 2H3" /><path d="M16 3v3a2 2 0 0 0 2 2h3" /><path d="M8 21v-3a2 2 0 0 0-2-2H3" /><path d="M16 21v-3a2 2 0 0 1 2-2h3" /></svg>
+);
+export const ChevronUpIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><path d="m6 15 6-6 6 6" /></svg>
+);
+export const ChevronDownIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><path d="m6 9 6 6 6-6" /></svg>
+);
 
 export function Sparkline({ points, color, width = 96, height = 32 }: { points: string; color: string; width?: number; height?: number }) {
   return (

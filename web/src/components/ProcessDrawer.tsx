@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { clockTime, commandLine, formatBytes, formatPercent, statusLabel, uptime } from "../format";
-import type { Action, LogLine, ManagedProcess } from "../types";
+import type { Action, ManagedProcess } from "../types";
 import type { LiveState } from "../useLive";
 import { useModal } from "../useModal";
-import { CloseIcon, SearchIcon } from "./Icons";
+import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MaximizeIcon, MinimizeIcon } from "./Icons";
+import { ProcessLogs } from "./ProcessLogs";
 
-const MAX_LINES = 5000;
+const WIDTH_KEY = "oxmgr.drawer.width";
+const DEFAULT_WIDTH = 880;
+const MIN_WIDTH = 420;
+
+function clampDrawerWidth(width: number): number {
+  const max = Math.max(MIN_WIDTH, window.innerWidth - 40);
+  return Math.max(MIN_WIDTH, Math.min(width, max));
+}
 
 interface Props {
   process: ManagedProcess;
@@ -22,49 +29,78 @@ interface Props {
 export function ProcessDrawer({ process, tab, nowSecs, busy, followLogs, onTab, onAction, onClose }: Props) {
   const running = process.status === "running" || process.status === "restarting";
   const drawer = useRef<HTMLElement>(null);
-  useModal(drawer, onClose);
+  const dragging = useRef(false);
+  const [width, setWidth] = useState(() =>
+    clampDrawerWidth(Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH),
+  );
+  const [fullscreen, setFullscreen] = useState(false);
+  const [statsVisible, setStatsVisible] = useState(true);
+  useModal(drawer, onClose, { initialFocus: drawer });
+
+  useEffect(() => () => {
+    document.body.style.userSelect = "";
+    document.body.style.cursor = "";
+  }, []);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [fullscreen]);
+
+  const applyWidth = (next: number, persist = false) => {
+    const value = clampDrawerWidth(next);
+    setWidth(value);
+    if (persist) localStorage.setItem(WIDTH_KEY, String(value));
+  };
+  const startResize = (event: PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    dragging.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+  };
+  const moveResize = (event: PointerEvent<HTMLDivElement>) => {
+    if (dragging.current) applyWidth(window.innerWidth - event.clientX);
+  };
+  const stopResize = (event: PointerEvent<HTMLDivElement>) => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    document.body.style.userSelect = "";
+    document.body.style.cursor = "";
+    applyWidth(window.innerWidth - event.clientX, true);
+  };
 
   return (
     <div className="overlay" onClick={onClose}>
       <aside
         ref={drawer}
-        className="drawer"
+        className={`drawer${fullscreen ? " fullscreen" : ""}`}
+        style={{ width: fullscreen ? "100vw" : width }}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={`Process ${process.name}`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="drawer-head">
-          <h2>{process.name}</h2>
-          <span className={`pill ${process.status}`}>
-            <span className="dot" />
-            {statusLabel(process.status)}
-          </span>
-          <span className="spacer" />
-          <button type="button" className="btn btn-sm" disabled={busy || !running} onClick={() => onAction(process, "reload")}>
-            Reload
-          </button>
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAction(process, "restart")}>
-            {running ? "Restart" : "Start"}
-          </button>
-          <button type="button" className="btn btn-sm btn-danger" disabled={busy || !running} onClick={() => onAction(process, "stop")}>
-            Stop
-          </button>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
-            <CloseIcon />
-          </button>
-        </div>
-
-        <div className="drawer-body">
-          <div className="stats">
-            <Stat label="CPU" value={formatPercent(process.cpu_percent)} />
-            <Stat label="Memory" value={formatBytes(process.memory_bytes)} />
-            <Stat label="Uptime" value={uptime(process, nowSecs)} />
-            <Stat label="PID" value={String(process.pid ?? "-")} />
-            <Stat label="Restarts" value={`${process.restart_count} / ${process.max_restarts}`} />
+          <div className="drawer-title">
+            <h2>{process.name}</h2>
+            <span className={`pill ${process.status}`}>
+              <span className="dot" />
+              {statusLabel(process.status)}
+            </span>
           </div>
-
-          <div className="segmented" role="tablist" aria-label="Process sections" style={{ alignSelf: "flex-start" }}>
+          <div className="segmented drawer-tabs" role="tablist" aria-label="Process sections">
             {(["logs", "details"] as const).map((name) => (
               <button
                 key={name}
@@ -79,9 +115,72 @@ export function ProcessDrawer({ process, tab, nowSecs, busy, followLogs, onTab, 
               </button>
             ))}
           </div>
+          <div className="drawer-actions">
+            <button type="button" className="btn btn-sm" disabled={busy || !running} onClick={() => onAction(process, "reload")}>
+              Reload
+            </button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAction(process, "restart")}>
+              {running ? "Restart" : "Start"}
+            </button>
+            <button type="button" className="btn btn-sm btn-danger" disabled={busy || !running} onClick={() => onAction(process, "stop")}>
+              Stop
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
+              title={fullscreen ? "Exit fullscreen · Esc" : "Fullscreen · Esc to exit"}
+              onClick={() => setFullscreen((value) => !value)}
+            >
+              {fullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
+            </button>
+            <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+              <CloseIcon />
+            </button>
+          </div>
+        </div>
+        {!fullscreen && (
+          <div
+            className="drawer-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize process panel"
+            tabIndex={0}
+            onPointerDown={startResize}
+            onPointerMove={moveResize}
+            onPointerUp={stopResize}
+            onPointerCancel={stopResize}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              applyWidth(width + (event.key === "ArrowLeft" ? 24 : -24), true);
+            }}
+          />
+        )}
+
+        <button
+          type="button"
+          className="stats-toggle"
+          aria-label={statsVisible ? "Hide stats" : "Show stats"}
+          title={statsVisible ? "Hide stats" : "Show stats"}
+          onClick={() => setStatsVisible((value) => !value)}
+        >
+          {statsVisible ? <ChevronUpIcon /> : <ChevronDownIcon />}
+        </button>
+
+        <div className="drawer-body">
+          {statsVisible && (
+            <div className="stats">
+              <Stat label="CPU" value={formatPercent(process.cpu_percent)} />
+              <Stat label="Memory" value={formatBytes(process.memory_bytes)} />
+              <Stat label="Uptime" value={uptime(process, nowSecs)} />
+              <Stat label="PID" value={String(process.pid ?? "-")} />
+              <Stat label="Restarts" value={`${process.restart_count} / ${process.max_restarts}`} />
+            </div>
+          )}
 
           <div id="process-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="tab-panel">
-            {tab === "logs" ? <Logs process={process} followLogs={followLogs} /> : <Details process={process} />}
+            {tab === "logs" ? <ProcessLogs process={process} followLogs={followLogs} /> : <Details process={process} />}
           </div>
         </div>
       </aside>
@@ -96,107 +195,6 @@ function Stat({ label, value }: { label: string; value: string }) {
       <div className="value">{value}</div>
     </div>
   );
-}
-
-function Logs({ process, followLogs }: { process: ManagedProcess; followLogs: LiveState["followLogs"] }) {
-  const crashed = process.status === "crashed" || process.status === "errored";
-  const [stream, setStream] = useState<"stdout" | "stderr">(crashed ? "stderr" : "stdout");
-  const [lines, setLines] = useState<LogLine[]>([]);
-  const [filter, setFilter] = useState("");
-  const [follow, setFollow] = useState(true);
-  const [timestamps, setTimestamps] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const box = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    // Live lines that arrive before the file tail are held back: the tail is
-    // read later on the server, so it may already contain some of them.
-    let pending: LogLine[] | null = [];
-    setLines([]);
-    setLoading(true);
-
-    const unsubscribe = followLogs(process.name, (line) => {
-      if (line.stream !== stream) return;
-      if (pending) pending.push(line);
-      else setLines((prev) => [...prev, line].slice(-MAX_LINES));
-    });
-    api
-      .tail(process.name, stream)
-      .catch(() => [] as LogLine[])
-      .then((tail) => {
-        if (cancelled) return;
-        const live = pending ?? [];
-        pending = null;
-        setLines([...tail, ...live.slice(overlap(tail, live))].slice(-MAX_LINES));
-        setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [process.name, stream, followLogs]);
-
-  const visible = useMemo(() => {
-    const needle = filter.trim().toLowerCase();
-    return needle ? lines.filter((line) => line.text.toLowerCase().includes(needle)) : lines;
-  }, [lines, filter]);
-
-  useEffect(() => {
-    if (follow && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [visible, follow]);
-
-  return (
-    <div className="terminal">
-      <div className="terminal-bar">
-        <div className="segmented" role="group" aria-label="Log stream">
-          {(["stdout", "stderr"] as const).map((name) => (
-            <button key={name} type="button" aria-pressed={stream === name} onClick={() => setStream(name)}>
-              {name}
-            </button>
-          ))}
-        </div>
-        <label className="search">
-          <SearchIcon />
-          <span className="sr-only">Filter log lines</span>
-          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter lines…" className="mono" style={{ fontSize: 12 }} />
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
-          Follow
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={timestamps} onChange={(e) => setTimestamps(e.target.checked)} />
-          Timestamps
-        </label>
-      </div>
-      <div className="terminal-lines" ref={box} role="log" aria-live="off">
-        {visible.map((line) => (
-          <div key={line.key} className={`log-line ${line.stream}`}>
-            {timestamps && <time>{line.time}</time>}
-            <span>{line.text}</span>
-          </div>
-        ))}
-        {!loading && visible.length === 0 && (
-          <div className="log-line">
-            <span className="muted">{filter ? "No lines match the filter." : `No ${stream} output yet.`}</span>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Number of leading `live` lines already present at the end of `tail`. */
-function overlap(tail: LogLine[], live: LogLine[]): number {
-  for (let size = Math.min(tail.length, live.length); size > 0; size -= 1) {
-    const start = tail.length - size;
-    if (live.slice(0, size).every((line, index) => line.text === tail[start + index]?.text)) {
-      return size;
-    }
-  }
-  return 0;
 }
 
 function Details({ process }: { process: ManagedProcess }) {
