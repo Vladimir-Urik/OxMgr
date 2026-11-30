@@ -10,6 +10,7 @@
 ### Fixed
 
 - The build failed with `sysinfo` `0.40`, whose `System::new_all()` now returns a `Result`; the daemon handles the error instead of failing to compile. Fixed by @aldok10 in [#123](https://github.com/Vladimir-Urik/OxMgr/pull/123).
+- Checking whether a process is alive or still the one oxmgr started no longer scans the whole system: on Windows each check built a full `sysinfo` snapshot of every process, CPU and disk, which could stall the daemon long enough (for example while stopping a process) that a CLI command took it for dead and failed with `the address is held by another process that does not answer as an oxmgr daemon`. Only the one PID is refreshed now, with just the fields that are compared.
 - In the dashboard log viewer, bracketed log text such as `[5m]`, `[10s]` or `[2h]` is no longer swallowed as an escape sequence, and the log filter matches the text shown on screen instead of the raw line with its color codes (searching `INFO request` now finds a colored `INFO` line). Fixed in [#123](https://github.com/Vladimir-Urik/OxMgr/pull/123).
 
 ### Changed

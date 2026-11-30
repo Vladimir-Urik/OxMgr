@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::time::{Duration, Instant as StdInstant};
 
 use anyhow::Result;
-use sysinfo::{Pid as SysPid, ProcessesToUpdate, System};
+use sysinfo::{Pid as SysPid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 #[cfg(windows)]
 use tokio::process::Command;
 use tokio::time::sleep;
@@ -32,10 +32,17 @@ pub(super) fn process_exists(pid: u32) -> bool {
 
 #[cfg(not(unix))]
 pub(super) fn process_exists(pid: u32) -> bool {
-    let Ok(mut system) = System::new_all() else {
+    // Look up this one PID only: `System::new_all()` scans every process, CPU
+    // and disk, which on Windows takes long enough to stall the daemon (stop
+    // polls this in a loop) and make CLI pings time out.
+    let Ok(mut system) = System::new() else {
         return false;
     };
-    system.refresh_processes(ProcessesToUpdate::Some(&[SysPid::from_u32(pid)]), true);
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[SysPid::from_u32(pid)]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
     system.process(SysPid::from_u32(pid)).is_some()
 }
 
@@ -209,10 +216,18 @@ pub(super) fn pid_matches_expected_process(
     expected_args: &[String],
     expected_cwd: Option<&Path>,
 ) -> bool {
-    let Ok(mut system) = System::new_all() else {
+    // Refresh only this PID, with exactly the fields compared below.
+    let Ok(mut system) = System::new() else {
         return false;
     };
-    system.refresh_processes(ProcessesToUpdate::Some(&[SysPid::from_u32(pid)]), true);
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[SysPid::from_u32(pid)]),
+        true,
+        ProcessRefreshKind::nothing()
+            .with_cmd(UpdateKind::Always)
+            .with_cwd(UpdateKind::Always)
+            .with_exe(UpdateKind::Always),
+    );
 
     let Some(info) = system.process(SysPid::from_u32(pid)) else {
         return false;
