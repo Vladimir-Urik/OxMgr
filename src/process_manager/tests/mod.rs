@@ -264,7 +264,7 @@ fn command_line(program: &str, args: &[String]) -> String {
 
 #[cfg(windows)]
 fn failing_readiness_check_command() -> String {
-    "powershell -NoProfile -Command \"exit 1\"".to_string()
+    "cmd /C exit 1".to_string()
 }
 
 #[cfg(not(windows))]
@@ -274,7 +274,7 @@ fn failing_readiness_check_command() -> String {
 
 #[cfg(windows)]
 fn successful_readiness_check_command() -> String {
-    "powershell -NoProfile -Command \"exit 0\"".to_string()
+    "cmd /C exit 0".to_string()
 }
 
 #[cfg(not(windows))]
