@@ -272,7 +272,7 @@ impl ProcessManager {
             exit_tx,
             event_tx: crate::events::new_bus(),
             stderr_buffers: HashMap::new(),
-            system: System::new_all(),
+            system: System::new_all()?,
         })
     }
 

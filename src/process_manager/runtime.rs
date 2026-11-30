@@ -32,7 +32,9 @@ pub(super) fn process_exists(pid: u32) -> bool {
 
 #[cfg(not(unix))]
 pub(super) fn process_exists(pid: u32) -> bool {
-    let mut system = System::new_all();
+    let Ok(mut system) = System::new_all() else {
+        return false;
+    };
     system.refresh_processes(ProcessesToUpdate::Some(&[SysPid::from_u32(pid)]), true);
     system.process(SysPid::from_u32(pid)).is_some()
 }
@@ -207,7 +209,9 @@ pub(super) fn pid_matches_expected_process(
     expected_args: &[String],
     expected_cwd: Option<&Path>,
 ) -> bool {
-    let mut system = System::new_all();
+    let Ok(mut system) = System::new_all() else {
+        return false;
+    };
     system.refresh_processes(ProcessesToUpdate::Some(&[SysPid::from_u32(pid)]), true);
 
     let Some(info) = system.process(SysPid::from_u32(pid)) else {
