@@ -97,6 +97,8 @@ struct BundleService {
     #[serde(default)]
     cron_restart: Option<String>,
     #[serde(default)]
+    schedule: Option<String>,
+    #[serde(default)]
     stdout_log_override: Option<PathBuf>,
     #[serde(default)]
     stderr_log_override: Option<PathBuf>,
@@ -333,6 +335,7 @@ impl BundleService {
             log_date_format: process.log_date_format.clone(),
             unified_logs: process.unified_logs,
             cron_restart: process.cron_restart.clone(),
+            schedule: process.schedule.clone(),
             stdout_log_override: None,
             stderr_log_override: None,
         }
@@ -374,6 +377,7 @@ impl BundleService {
             log_date_format: self.log_date_format,
             unified_logs: self.unified_logs,
             cron_restart: self.cron_restart,
+            schedule: self.schedule,
             stdout_log_override: self.stdout_log_override,
             stderr_log_override: self.stderr_log_override,
         }
@@ -615,6 +619,7 @@ mod tests {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         };
@@ -660,6 +665,7 @@ mod tests {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         };
@@ -732,6 +738,9 @@ mod tests {
             unified_logs: false,
             cron_restart: None,
             next_cron_restart: None,
+            schedule: None,
+            next_run_at: None,
+            job_runs: Vec::new(),
             last_error: None,
         }
     }

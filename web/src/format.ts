@@ -77,3 +77,43 @@ export function nextLineKey(): number {
   lineKey += 1;
   return lineKey;
 }
+
+/** localStorage read that survives private windows and blocked storage. */
+export function readStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function writeStored(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Storage unavailable: the choice is just not remembered.
+  }
+}
+
+/** "3h 12m ago" / "in 3h 12m" relative to `nowSecs`. */
+export function relativeTime(epochSecs: number, nowSecs: number): string {
+  const diff = epochSecs - nowSecs;
+  if (Math.abs(diff) < 5) return "just now";
+  const text = formatDuration(Math.abs(diff));
+  return diff > 0 ? `in ${text}` : `${text} ago`;
+}
+
+/** Short absolute date and time, e.g. "30 Nov, 18:24". */
+export function shortDateTime(epochSecs: number): string {
+  return new Date(epochSecs * 1000).toLocaleString([], {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+export function isJob(process: ManagedProcess): boolean {
+  return Boolean(process.schedule);
+}

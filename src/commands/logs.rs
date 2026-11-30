@@ -25,7 +25,7 @@ pub(crate) async fn run(
         return run_all(config, follow, lines).await;
     }
 
-    let response = send_request(&config.daemon_addr, &IpcRequest::Logs { target }).await?;
+    let response = send_request(config, &IpcRequest::Logs { target }).await?;
     let response = expect_ok(response)?;
     let logs = response
         .logs
@@ -40,7 +40,7 @@ pub(crate) async fn run(
 }
 
 async fn run_all(config: &AppConfig, follow: bool, lines: usize) -> Result<()> {
-    let response = send_request(&config.daemon_addr, &IpcRequest::List).await?;
+    let response = send_request(config, &IpcRequest::List).await?;
     let response = expect_ok(response)?;
 
     if response.processes.is_empty() {

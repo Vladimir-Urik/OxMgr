@@ -43,9 +43,10 @@ base64 = "0.23.1"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 getrandom = "0.4"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.32", features = ["signal", "process", "user"] }
+nix = { version = "0.32", features = ["signal", "process", "user", "hostname"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

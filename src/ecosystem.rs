@@ -55,6 +55,7 @@ pub struct EcosystemProcessSpec {
     pub log_date_format: Option<String>,
     pub unified_logs: bool,
     pub cron_restart: Option<String>,
+    pub schedule: Option<String>,
     pub stdout_log_override: Option<PathBuf>,
     pub stderr_log_override: Option<PathBuf>,
 }
@@ -186,6 +187,7 @@ struct ResolvedSettings {
     log_date_format: Option<String>,
     unified_logs: bool,
     cron_restart: Option<String>,
+    schedule: Option<String>,
     stdout_log_override: Option<PathBuf>,
     stderr_log_override: Option<PathBuf>,
 }
@@ -326,6 +328,7 @@ impl EcosystemApp {
             log_date_format: self.log_date_format,
             unified_logs: self.merge_logs.unwrap_or(false),
             cron_restart: self.cron_restart,
+            schedule: None,
             stdout_log_override: self.out_file.clone().or_else(|| self.log_file.clone()),
             stderr_log_override: self.error_file.clone().or_else(|| self.log_file.clone()),
         };
@@ -373,6 +376,7 @@ impl EcosystemApp {
             log_date_format: settings.log_date_format,
             unified_logs: settings.unified_logs,
             cron_restart: settings.cron_restart,
+            schedule: settings.schedule,
             stdout_log_override: settings.stdout_log_override,
             stderr_log_override: settings.stderr_log_override,
         })

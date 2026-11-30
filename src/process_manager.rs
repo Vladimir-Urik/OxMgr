@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use chrono::Local;
-use croner::parser::{CronParser, Seconds};
 use sysinfo::{Pid as SysPid, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -41,6 +40,7 @@ use self::runtime::{args_match_expected, program_matches_expected};
 use self::runtime::{
     cleanup_process_cgroup, pid_matches_expected_process, process_exists, terminate_pid,
 };
+use self::scheduled::validate_job_settings;
 use self::spawn::{
     normalize_cluster_instances, parse_command_line, resolve_spawn_program, sanitize_name,
     validate_process_name,
@@ -63,6 +63,7 @@ mod health;
 mod job;
 mod restart;
 mod runtime;
+mod scheduled;
 mod spawn;
 mod watch;
 
@@ -132,31 +133,10 @@ fn forward_log_pipe<R>(
     });
 }
 
-/// Validates a cron expression string and returns the next execution time (epoch seconds).
+/// Next time a cron expression fires after `from_time` (epoch seconds).
 /// Returns an error if the cron expression is invalid.
 pub(crate) fn calculate_next_cron_restart(cron_expr: &str, from_time: Option<u64>) -> Result<u64> {
-    let cron = CronParser::builder()
-        .seconds(Seconds::Required)
-        .build()
-        .parse(cron_expr)
-        .map_err(|e| anyhow::anyhow!("invalid cron expression '{}': {}", cron_expr, e))?;
-
-    let now = if let Some(timestamp) = from_time {
-        chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp as i64, 0)
-            .ok_or_else(|| anyhow::anyhow!("invalid timestamp"))?
-    } else {
-        chrono::Utc::now()
-    };
-
-    cron.find_next_occurrence(&now, false)
-        .map_err(|e| {
-            anyhow::anyhow!(
-                "no next execution time for cron expression '{}': {}",
-                cron_expr,
-                e
-            )
-        })
-        .map(|dt| dt.timestamp() as u64)
+    crate::schedule::next_occurrence(cron_expr, from_time)
 }
 
 /// Returns the POSIX signal name for a process that was killed by a signal.
@@ -220,6 +200,8 @@ pub struct ProcessManager {
     /// Per-process ring buffers of recent stderr lines, used to attach crash
     /// context (stack traces, panics, tracebacks) to exit events.
     stderr_buffers: HashMap<String, Arc<Mutex<VecDeque<String>>>>,
+    /// What started the run of each scheduled job that is running now.
+    job_triggers: HashMap<String, crate::process::JobTrigger>,
     system: System,
 }
 
@@ -272,6 +254,7 @@ impl ProcessManager {
             exit_tx,
             event_tx: crate::events::new_bus(),
             stderr_buffers: HashMap::new(),
+            job_triggers: HashMap::new(),
             system: System::new_all()?,
         })
     }
@@ -320,7 +303,8 @@ impl ProcessManager {
         let should_start: Vec<String> = self
             .processes
             .values()
-            .filter(|process| process.desired_state == DesiredState::Running)
+            // Jobs are not kept running: they wait for their next occurrence.
+            .filter(|process| process.desired_state == DesiredState::Running && !process.is_job())
             .map(|process| process.name.clone())
             .collect();
 
@@ -328,6 +312,13 @@ impl ProcessManager {
             cleanup_process_cgroup(process);
             process.pid = None;
             process.status = ProcessStatus::Stopped;
+            if process.is_job() && process.desired_state == DesiredState::Running {
+                process.status = ProcessStatus::Scheduled;
+                process.next_run_at = process
+                    .schedule
+                    .as_deref()
+                    .and_then(|expr| crate::schedule::next_occurrence(expr, None).ok());
+            }
             process.health_status = HealthStatus::Unknown;
             process.health_failures = 0;
             process.next_health_check = process
@@ -371,6 +362,7 @@ impl ProcessManager {
     pub async fn run_periodic_tasks(&mut self) -> Result<()> {
         self.run_scheduled_restarts().await?;
         self.run_cron_restarts().await?;
+        self.run_due_jobs().await?;
         self.run_due_watch_restarts().await?;
         self.refresh_resource_metrics();
         self.run_resource_limit_checks().await?;
@@ -411,11 +403,23 @@ impl ProcessManager {
             log_date_format,
             unified_logs,
             cron_restart,
+            schedule,
             stdout_log_override,
             stderr_log_override,
         } = spec;
 
         let (command, args) = parse_command_line(&command_line)?;
+
+        {
+            let app = name.as_deref().unwrap_or(&command_line);
+            if let Some(expr) = &cron_restart {
+                crate::schedule::validate("cron_restart", app, expr)?;
+            }
+            if let Some(expr) = &schedule {
+                crate::schedule::validate("schedule", app, expr)?;
+                validate_job_settings(app, cron_restart.is_some(), watch, cluster_mode)?;
+            }
+        }
 
         let resolved_name = match name {
             Some(given) => {
@@ -499,9 +503,16 @@ impl ProcessManager {
             unified_logs,
             cron_restart,
             next_cron_restart: None,
+            schedule,
+            next_run_at: None,
+            job_runs: Vec::new(),
             last_error: None,
         };
         process.refresh_config_fingerprint();
+
+        if process.is_job() {
+            return self.register_job(process);
+        }
 
         if process.start_delay_secs > 0 {
             sleep(Duration::from_secs(process.start_delay_secs)).await;
@@ -1083,6 +1094,10 @@ impl ProcessManager {
 
         if process.desired_state == DesiredState::Stopped {
             return self.finish_requested_stop(process);
+        }
+
+        if process.is_job() {
+            return self.finish_job_run(process, &event, now, stderr_tail);
         }
 
         let exited_successfully = event.success && !event.wait_error;

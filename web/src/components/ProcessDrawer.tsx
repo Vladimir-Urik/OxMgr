@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { clockTime, commandLine, formatBytes, formatPercent, statusLabel, uptime } from "../format";
-import type { Action, ManagedProcess } from "../types";
+import { stripAnsi } from "../ansi";
+import { clockTime, commandLine, readStored, relativeTime, writeStored, formatBytes, formatPercent, statusLabel, uptime } from "../format";
+import type { Action, BusEvent, ManagedProcess } from "../types";
 import type { LiveState } from "../useLive";
 import { useModal } from "../useModal";
 import { ChevronDownIcon, ChevronUpIcon, CloseIcon, MaximizeIcon, MinimizeIcon } from "./Icons";
+import { ProcessHistory } from "./ProcessHistory";
 import { ProcessLogs } from "./ProcessLogs";
+
+export type DrawerTab = "logs" | "history" | "details";
+const TABS: { id: DrawerTab; label: string }[] = [
+  { id: "logs", label: "Logs" },
+  { id: "history", label: "History" },
+  { id: "details", label: "Details" },
+];
 
 const WIDTH_KEY = "oxmgr.drawer.width";
 const DEFAULT_WIDTH = 880;
@@ -17,21 +26,24 @@ function clampDrawerWidth(width: number): number {
 
 interface Props {
   process: ManagedProcess;
-  tab: "logs" | "details";
+  tab: DrawerTab;
   nowSecs: number;
   busy: boolean;
   followLogs: LiveState["followLogs"];
-  onTab: (tab: "logs" | "details") => void;
+  liveEvents: BusEvent[];
+  onTab: (tab: DrawerTab) => void;
   onAction: (process: ManagedProcess, action: Action) => void;
   onClose: () => void;
 }
 
-export function ProcessDrawer({ process, tab, nowSecs, busy, followLogs, onTab, onAction, onClose }: Props) {
+export function ProcessDrawer({ process, tab, nowSecs, busy, followLogs, liveEvents, onTab, onAction, onClose }: Props) {
   const running = process.status === "running" || process.status === "restarting";
+  const job = Boolean(process.schedule);
+  const paused = job && process.desired_state === "stopped";
   const drawer = useRef<HTMLElement>(null);
   const dragging = useRef(false);
   const [width, setWidth] = useState(() =>
-    clampDrawerWidth(Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH),
+    clampDrawerWidth(Number(readStored(WIDTH_KEY)) || DEFAULT_WIDTH),
   );
   const [fullscreen, setFullscreen] = useState(false);
   const [statsVisible, setStatsVisible] = useState(true);
@@ -57,7 +69,7 @@ export function ProcessDrawer({ process, tab, nowSecs, busy, followLogs, onTab, 
   const applyWidth = (next: number, persist = false) => {
     const value = clampDrawerWidth(next);
     setWidth(value);
-    if (persist) localStorage.setItem(WIDTH_KEY, String(value));
+    if (persist) writeStored(WIDTH_KEY, String(value));
   };
   const startResize = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -101,30 +113,43 @@ export function ProcessDrawer({ process, tab, nowSecs, busy, followLogs, onTab, 
             </span>
           </div>
           <div className="segmented drawer-tabs" role="tablist" aria-label="Process sections">
-            {(["logs", "details"] as const).map((name) => (
+            {TABS.map(({ id, label }) => (
               <button
-                key={name}
+                key={id}
                 type="button"
                 role="tab"
-                id={`tab-${name}`}
-                aria-selected={tab === name}
+                id={`tab-${id}`}
+                aria-selected={tab === id}
                 aria-controls="process-panel"
-                onClick={() => onTab(name)}
+                onClick={() => onTab(id)}
               >
-                {name === "logs" ? "Logs" : "Details"}
+                {label}
               </button>
             ))}
           </div>
           <div className="drawer-actions">
-            <button type="button" className="btn btn-sm" disabled={busy || !running} onClick={() => onAction(process, "reload")}>
-              Reload
-            </button>
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAction(process, "restart")}>
-              {running ? "Restart" : "Start"}
-            </button>
-            <button type="button" className="btn btn-sm btn-danger" disabled={busy || !running} onClick={() => onAction(process, "stop")}>
-              Stop
-            </button>
+            {job ? (
+              <>
+                <button type="button" className="btn btn-sm" disabled={busy || running} onClick={() => onAction(process, "restart")}>
+                  {paused ? "Resume and run" : "Run now"}
+                </button>
+                <button type="button" className="btn btn-sm btn-danger" disabled={busy || paused} onClick={() => onAction(process, "stop")}>
+                  {running ? "Stop run" : "Pause"}
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn btn-sm" disabled={busy || !running} onClick={() => onAction(process, "reload")}>
+                  Reload
+                </button>
+                <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onAction(process, "restart")}>
+                  {running ? "Restart" : "Start"}
+                </button>
+                <button type="button" className="btn btn-sm btn-danger" disabled={busy || !running} onClick={() => onAction(process, "stop")}>
+                  Stop
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="icon-btn"
@@ -173,14 +198,27 @@ export function ProcessDrawer({ process, tab, nowSecs, busy, followLogs, onTab, 
             <div className="stats">
               <Stat label="CPU" value={formatPercent(process.cpu_percent)} />
               <Stat label="Memory" value={formatBytes(process.memory_bytes)} />
-              <Stat label="Uptime" value={uptime(process, nowSecs)} />
+              {job ? (
+                <Stat
+                  label="Next run"
+                  value={paused ? "paused" : process.next_run_at ? relativeTime(process.next_run_at, nowSecs) : "-"}
+                />
+              ) : (
+                <Stat label="Uptime" value={uptime(process, nowSecs)} />
+              )}
               <Stat label="PID" value={String(process.pid ?? "-")} />
               <Stat label="Restarts" value={`${process.restart_count} / ${process.max_restarts}`} />
             </div>
           )}
 
           <div id="process-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="tab-panel">
-            {tab === "logs" ? <ProcessLogs process={process} followLogs={followLogs} /> : <Details process={process} />}
+            {tab === "logs" ? (
+              <ProcessLogs process={process} followLogs={followLogs} />
+            ) : tab === "history" ? (
+              <ProcessHistory process={process} nowSecs={nowSecs} liveEvents={liveEvents} />
+            ) : (
+              <Details process={process} />
+            )}
           </div>
         </div>
       </aside>
@@ -211,6 +249,7 @@ function Details({ process }: { process: ManagedProcess }) {
     ["Mode", process.cluster_mode ? `cluster × ${process.cluster_instances ?? "auto"}` : "single"],
     ["Watch", process.watch ? "on" : "off"],
     ["Cron restart", process.cron_restart ?? "-"],
+    ...(process.schedule ? ([["Schedule", process.schedule]] as [string, string][]) : []),
     ["stdout log", process.stdout_log],
     ["stderr log", process.stderr_log],
   ];
@@ -218,7 +257,7 @@ function Details({ process }: { process: ManagedProcess }) {
     <>
       {process.last_error && (
         <div className="error-box">
-          <code>{process.last_error}</code>
+          <code>{stripAnsi(process.last_error)}</code>
         </div>
       )}
       <dl className="kv">

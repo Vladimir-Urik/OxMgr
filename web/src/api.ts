@@ -1,4 +1,4 @@
-import type { Action, LogLine, Session } from "./types";
+import type { Action, BusEvent, LogLine, Session } from "./types";
 import { nextLineKey, parseLogLine } from "./format";
 
 export class ApiError extends Error {
@@ -65,6 +65,13 @@ export const api = {
       `/api/processes/${encodeURIComponent(target)}/${action}`,
       { method: "POST" },
     );
+  },
+
+  /** Lifecycle events, newest first: one process, or all processes. */
+  history(process?: string, limit = 100): Promise<BusEvent[]> {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (process) query.set("process", process);
+    return request<BusEvent[]>(`/api/history?${query}`);
   },
 
   async tail(target: string, stream: "stdout" | "stderr", lines = 200): Promise<LogLine[]> {

@@ -53,7 +53,7 @@ pub(crate) async fn run(
 
     for spec in start_specs {
         let response = send_request(
-            &config.daemon_addr,
+            config,
             &IpcRequest::Start {
                 spec: Box::new(spec),
             },
@@ -352,6 +352,7 @@ fn expand_ecosystem_specs(specs: Vec<EcosystemProcessSpec>) -> Vec<StartProcessS
                 log_date_format: spec.log_date_format.clone(),
                 unified_logs: spec.unified_logs,
                 cron_restart: spec.cron_restart.clone(),
+                schedule: spec.schedule.clone(),
                 stdout_log_override: spec.stdout_log_override.clone(),
                 stderr_log_override: spec.stderr_log_override.clone(),
             });
@@ -588,6 +589,7 @@ mod tests {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         };
@@ -648,6 +650,9 @@ mod tests {
             unified_logs: false,
             cron_restart: None,
             next_cron_restart: None,
+            schedule: None,
+            next_run_at: None,
+            job_runs: Vec::new(),
             last_error: None,
         }])
         .expect("failed to encode test bundle");

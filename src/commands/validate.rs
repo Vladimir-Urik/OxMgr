@@ -76,6 +76,20 @@ fn validate_resolved_specs(specs: &[EcosystemProcessSpec]) -> Result<OxfileValid
         validate_cluster_settings(spec, &tokens)?;
         validate_watch_settings(spec)?;
         validate_readiness_settings(spec)?;
+        {
+            let app = spec.name.as_deref().unwrap_or(&spec.command);
+            if let Some(expr) = &spec.cron_restart {
+                crate::schedule::validate("cron_restart", app, expr)?;
+            }
+            if let Some(expr) = &spec.schedule {
+                crate::schedule::validate("schedule", app, expr)?;
+                if spec.cron_restart.is_some() || spec.watch || spec.cluster_mode {
+                    anyhow::bail!(
+                        "{app}: a scheduled job cannot also use cron_restart, watch or cluster mode"
+                    );
+                }
+            }
+        }
 
         if let Some(check) = &spec.health_check {
             let health_tokens = shell_words::split(&check.command)
@@ -449,6 +463,18 @@ mod tests {
     }
 
     #[test]
+    fn validate_resolved_specs_rejects_invalid_cron_restart() {
+        let mut spec = fixture_spec("api", "node app.js", vec![], 1);
+        spec.cron_restart = Some("0 0 * * jan".to_string());
+
+        let error = validate_resolved_specs(&[spec]).expect_err("validation should fail");
+        assert!(
+            error.to_string().contains("cron_restart of api"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
     fn validate_resolved_specs_rejects_cluster_mode_for_non_node_command() {
         let mut spec = fixture_spec("api", "python app.py", vec![], 1);
         spec.cluster_mode = true;
@@ -578,6 +604,7 @@ mod tests {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         };
@@ -685,6 +712,7 @@ module.exports = {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         }

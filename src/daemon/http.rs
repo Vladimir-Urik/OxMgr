@@ -100,6 +100,39 @@ async fn execute_api_snapshot_get(
         );
     }
 
+    if base == "/api/history" {
+        let limit = query
+            .get("limit")
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(100)
+            .min(500);
+        let events = match query.get("process") {
+            Some(name) => snapshot.history.for_process(name, limit).await,
+            None => {
+                // Only processes that still exist: deleted ones keep no history.
+                let names: Vec<String> = snapshot
+                    .list_processes()
+                    .await
+                    .into_iter()
+                    .map(|process| process.name)
+                    .collect();
+                let mut events = snapshot.history.recent(limit * 2).await;
+                events.retain(|event| {
+                    event
+                        .process_name()
+                        .is_some_and(|name| names.iter().any(|n| n == name))
+                });
+                events.truncate(limit);
+                events
+            }
+        };
+        let events: Vec<&crate::events::BusEvent> = events.iter().map(|event| &**event).collect();
+        return HttpResponse::json(
+            200,
+            serde_json::to_value(events).unwrap_or_else(|_| serde_json::Value::Array(Vec::new())),
+        );
+    }
+
     let Some(rest) = base.strip_prefix("/api/processes/") else {
         return HttpResponse::error(404, "not found");
     };

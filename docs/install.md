@@ -152,10 +152,19 @@ oxmgr runtime ./ecosystem.config.js
 - `OXMGR_LOG_MAX_FILES`: number of rotated files to retain
 - `OXMGR_LOG_MAX_DAYS`: rotated log retention period
 
+The CLI and the daemon authenticate each other with a key stored in
+`<OXMGR_HOME>/daemon.key` (created on first use, mode `0600`). Any local user
+can reach the daemon's TCP port, so keep the key private: oxmgr refuses a key
+file that other users can read or write. Deleting the key takes effect after
+the daemon restarts.
+
 ## Upgrade
 
 - Package manager installs: use your package manager's upgrade command.
 - Source installs: pull latest changes and rebuild.
+- Upgrading from 0.6 or older: run `oxmgr daemon stop` once, because the IPC
+  protocol changed in 0.7 and the new CLI cannot talk to the old daemon. The
+  next command starts the new daemon (or restart the `oxmgr` service).
 
 ## Uninstall
 

@@ -93,6 +93,24 @@ pub struct ProcessRestartData {
     pub delay_secs: u64,
 }
 
+/// Outcome of one run of a scheduled job.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobRunData {
+    pub success: bool,
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<String>,
+    pub duration_secs: u64,
+    /// `"schedule"` or `"manual"`.
+    pub trigger: String,
+    /// Next scheduled run (epoch seconds), when the job has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_run_at: Option<u64>,
+    /// Last lines written to stderr by a failed run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stderr_tail: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogData {
     pub line: String,
@@ -188,6 +206,13 @@ pub enum BusEvent {
         process: EventProcessInfo,
         data: HealthData,
     },
+    /// A run of a scheduled job finished (successfully or not).
+    #[serde(rename = "job:finished")]
+    JobFinished {
+        at: u64,
+        process: EventProcessInfo,
+        data: JobRunData,
+    },
     /// The daemon is shutting down.
     #[serde(rename = "daemon:shutdown")]
     DaemonShutdown { at: u64 },
@@ -208,6 +233,7 @@ impl BusEvent {
             BusEvent::LogErr { .. } => "log:err",
             BusEvent::HealthHealthy { .. } => "health:healthy",
             BusEvent::HealthUnhealthy { .. } => "health:unhealthy",
+            BusEvent::JobFinished { .. } => "job:finished",
             BusEvent::DaemonShutdown { .. } => "daemon:shutdown",
         }
     }
@@ -225,7 +251,8 @@ impl BusEvent {
             | BusEvent::LogOut { process, .. }
             | BusEvent::LogErr { process, .. }
             | BusEvent::HealthHealthy { process, .. }
-            | BusEvent::HealthUnhealthy { process, .. } => Some(&process.name),
+            | BusEvent::HealthUnhealthy { process, .. }
+            | BusEvent::JobFinished { process, .. } => Some(&process.name),
             BusEvent::DaemonShutdown { .. } => None,
         }
     }
@@ -320,6 +347,30 @@ impl BusEvent {
                 uptime_secs,
                 restart_count,
                 delay_secs,
+            },
+            process,
+        }
+    }
+
+    pub fn job_finished(
+        process: EventProcessInfo,
+        run: &crate::process::JobRun,
+        next_run_at: Option<u64>,
+        stderr_tail: Vec<String>,
+    ) -> Self {
+        Self::JobFinished {
+            at: run.finished_at,
+            data: JobRunData {
+                success: run.success,
+                exit_code: run.exit_code,
+                signal: run.signal.clone(),
+                duration_secs: run.duration_secs,
+                trigger: match run.trigger {
+                    crate::process::JobTrigger::Schedule => "schedule".into(),
+                    crate::process::JobTrigger::Manual => "manual".into(),
+                },
+                next_run_at,
+                stderr_tail: if run.success { Vec::new() } else { stderr_tail },
             },
             process,
         }

@@ -162,6 +162,11 @@ pub enum Commands {
     },
     /// Run local environment and installation diagnostics.
     Doctor,
+    /// Configure and test crash and job notifications (Slack, Discord, Telegram, ntfy, webhooks).
+    Notify {
+        #[command(subcommand)]
+        command: NotifyCommand,
+    },
     /// Stream live events from the daemon event bus.
     Events {
         /// Only show events for this process name.
@@ -268,6 +273,28 @@ pub struct StartCommand {
     pub log_date_format: Option<String>,
     #[arg(long = "cron-restart")]
     pub cron_restart: Option<String>,
+    /// Run the command as a scheduled job instead of a service: it is started
+    /// at each occurrence of this cron expression and runs to completion
+    /// (five fields, or six with seconds first). Example: "0 3 * * *".
+    #[arg(long = "schedule", value_name = "CRON")]
+    pub schedule: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+/// Subcommands for notification channels in `notify.toml`.
+pub enum NotifyCommand {
+    /// Show the configured channels and which events they receive.
+    List,
+    /// Send a sample notification to every channel (or one) to check the setup.
+    Test {
+        /// Only this channel.
+        #[arg(long)]
+        channel: Option<String>,
+        /// Which sample to send: crashed, errored, unhealthy, recovered,
+        /// restarting, job_failed or job_succeeded.
+        #[arg(long, default_value = "crashed")]
+        event: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

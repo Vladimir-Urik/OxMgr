@@ -134,6 +134,7 @@ struct OxDefaults {
     log_date_format: Option<String>,
     unified_logs: Option<bool>,
     cron_restart: Option<String>,
+    schedule: Option<String>,
     logs: Option<OxLogs>,
 }
 
@@ -178,6 +179,7 @@ struct OxApp {
     log_date_format: Option<String>,
     unified_logs: Option<bool>,
     cron_restart: Option<String>,
+    schedule: Option<String>,
     logs: Option<OxLogs>,
     profiles: Option<HashMap<String, OxProfile>>,
     disabled: Option<bool>,
@@ -222,6 +224,7 @@ struct OxProfile {
     log_date_format: Option<String>,
     unified_logs: Option<bool>,
     cron_restart: Option<String>,
+    schedule: Option<String>,
     logs: Option<OxLogs>,
     disabled: Option<bool>,
 }
@@ -260,6 +263,7 @@ struct Resolved {
     log_date_format: Option<String>,
     unified_logs: bool,
     cron_restart: Option<String>,
+    schedule: Option<String>,
     stdout_log_override: Option<PathBuf>,
     stderr_log_override: Option<PathBuf>,
     disabled: bool,
@@ -340,6 +344,8 @@ struct OxAppOut {
     unified_logs: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     cron_restart: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schedule: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     logs: Option<OxLogs>,
 }
@@ -476,6 +482,7 @@ pub fn load_with_profile(path: &Path, profile: Option<&str>) -> Result<Vec<Ecosy
             log_date_format: resolved.log_date_format,
             unified_logs: resolved.unified_logs,
             cron_restart: resolved.cron_restart,
+            schedule: resolved.schedule,
             stdout_log_override: resolved.stdout_log_override,
             stderr_log_override: resolved.stderr_log_override,
         });
@@ -606,6 +613,7 @@ fn resolve_app(
             .cron_restart
             .clone()
             .or_else(|| defaults.cron_restart.clone()),
+        schedule: app.schedule.clone().or_else(|| defaults.schedule.clone()),
         stdout_log_override: None,
         stderr_log_override: None,
         disabled: app.disabled.unwrap_or(false),
@@ -791,6 +799,9 @@ fn apply_profile(profile: &OxProfile, resolved: &mut Resolved) -> Result<()> {
     if let Some(cron_restart) = &profile.cron_restart {
         resolved.cron_restart = Some(cron_restart.clone());
     }
+    if let Some(schedule) = &profile.schedule {
+        resolved.schedule = Some(schedule.clone());
+    }
     if let Some(logs) = &profile.logs {
         if logs.stdout.is_some() {
             resolved.stdout_log_override = logs.stdout.clone();
@@ -972,6 +983,7 @@ pub fn write_from_specs(path: &Path, specs: &[EcosystemProcessSpec]) -> Result<(
             log_date_format: spec.log_date_format.clone(),
             unified_logs: spec.unified_logs,
             cron_restart: spec.cron_restart.clone(),
+            schedule: spec.schedule.clone(),
             logs: logs_from_overrides(
                 spec.stdout_log_override.as_ref(),
                 spec.stderr_log_override.as_ref(),
@@ -1164,6 +1176,7 @@ combined = "./logs/api.log"
             log_date_format: None,
             unified_logs: true,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         }];

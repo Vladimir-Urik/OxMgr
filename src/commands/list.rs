@@ -10,7 +10,7 @@ use crate::ui;
 use super::common::expect_ok;
 
 pub(crate) async fn run(config: &AppConfig, json: bool) -> Result<()> {
-    let response = send_request(&config.daemon_addr, &IpcRequest::List).await?;
+    let response = send_request(config, &IpcRequest::List).await?;
     let response = expect_ok(response)?;
 
     if json {

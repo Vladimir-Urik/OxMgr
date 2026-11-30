@@ -28,6 +28,8 @@ Latest published benchmark snapshots: [BENCHMARK.md](./BENCHMARK.md) and [benchm
 - Named services and namespaces
 - Restart policies: `always`, `on-failure`, and `never`
 - Health checks with automatic restart on repeated failures
+- Scheduled jobs (`--schedule "0 3 * * *"`) with run history and failure alerts
+- Crash and job notifications to Slack, Discord, Telegram, ntfy and webhooks
 - Config-driven file watch with ignore patterns and restart debounce
 - Log tailing, log rotation, and per-process stdout/stderr logs
 - Readiness-aware reloads using health checks
@@ -171,6 +173,7 @@ Useful links:
 - [CLI Reference](./docs/CLI.md)
 - [Terminal UI Guide](./docs/UI.md)
 - [Runtime Mode (pm2-runtime style)](./docs/RUNTIME.md)
+- [Notifications Guide (Slack, Discord, Telegram, ntfy, webhooks)](./docs/NOTIFICATIONS.md)
 - [Pull, Webhook, and Metrics Guide](./docs/PULL_WEBHOOK.md)
 - [Deployment Guide](./docs/DEPLOY.md)
 - [Service Bundles](./docs/BUNDLES.md)

@@ -6,9 +6,10 @@ use std::process::Stdio;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use tokio::io::BufReader;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::Command;
-use tokio::sync::{mpsc, oneshot, RwLock};
+use tokio::sync::{mpsc, oneshot, RwLock, Semaphore};
 use tokio::time::{
     sleep, sleep_until, timeout, Duration, Instant as TokioInstant, MissedTickBehavior, Sleep,
 };
@@ -19,7 +20,7 @@ use crate::errors::OxmgrError;
 use crate::events::BusEvent;
 #[cfg(unix)]
 use crate::events::EventFilter;
-use crate::ipc::{read_json_line, send_request, write_json_line, IpcRequest, IpcResponse};
+use crate::ipc::{self, send_request, IpcKey, IpcRequest, IpcResponse};
 use crate::logging::ProcessLogs;
 use crate::process::ManagedProcess;
 use crate::process_manager::ProcessManager;
@@ -38,6 +39,7 @@ use self::http::{execute_api_request, handle_api_client, HttpRequest, HttpRespon
 struct DaemonSnapshot {
     processes: Arc<RwLock<Vec<ManagedProcess>>>,
     event_tx: tokio::sync::broadcast::Sender<std::sync::Arc<BusEvent>>,
+    history: crate::history::HistoryStore,
 }
 
 impl Default for DaemonSnapshot {
@@ -45,6 +47,7 @@ impl Default for DaemonSnapshot {
         Self {
             processes: Arc::default(),
             event_tx: crate::events::new_bus(),
+            history: crate::history::HistoryStore::default(),
         }
     }
 }
@@ -72,7 +75,11 @@ enum ManagerCommand {
 pub async fn run_foreground(config: AppConfig) -> Result<()> {
     config.ensure_layout()?;
 
-    let listener = bind_listener(&config.daemon_addr).await?;
+    let listener = bind_listener(&config).await?;
+    let ipc_key = Arc::new(
+        IpcKey::load_or_create(&ipc::key_path(&config)).context("failed to load the IPC key")?,
+    );
+    let ipc_slots = Arc::new(Semaphore::new(MAX_PENDING_IPC_CLIENTS));
     // The HTTP API (pull webhooks, metrics) is optional: a conflict on its port
     // must not keep the daemon itself from starting.
     let api_listener = match bind_api_listener(&config.api_addr).await {
@@ -93,8 +100,19 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
     let snapshot = DaemonSnapshot {
         processes: Arc::default(),
         event_tx: event_tx.clone(),
+        history: crate::history::HistoryStore::default(),
     };
     snapshot.publish(&manager).await;
+
+    tokio::spawn(crate::history::run(
+        snapshot.history.clone(),
+        crate::history::history_path(&config.base_dir),
+        event_tx.subscribe(),
+    ));
+    tokio::spawn(crate::notify::run(
+        config.base_dir.clone(),
+        event_tx.subscribe(),
+    ));
 
     #[cfg(unix)]
     {
@@ -124,9 +142,13 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
                     Ok((stream, _)) => {
                         let command_tx = command_tx.clone();
                         let snapshot = snapshot.clone();
+                        let ipc_key = Arc::clone(&ipc_key);
+                        let ipc_slots = Arc::clone(&ipc_slots);
                         tokio::spawn(async move {
-                            if let Err(err) = handle_client(stream, snapshot, command_tx).await {
-                                error!("failed to handle IPC client: {err}");
+                            if let Err(err) =
+                                handle_client(stream, snapshot, command_tx, &ipc_key, ipc_slots).await
+                            {
+                                warn!("IPC client rejected or failed: {err:#}");
                             }
                         });
                     }
@@ -226,7 +248,7 @@ fn restart_sleep_deadline(next_due_at: Option<TokioInstant>, now: TokioInstant) 
 /// held by another process) is reported with its own error instead of a bare
 /// timeout.
 pub async fn ensure_daemon_running(config: &AppConfig) -> Result<()> {
-    if daemon_socket_available(&config.daemon_addr).await {
+    if daemon_socket_available(config).await {
         return Ok(());
     }
 
@@ -244,12 +266,12 @@ pub async fn ensure_daemon_running(config: &AppConfig) -> Result<()> {
 
     let deadline = TokioInstant::now() + DAEMON_STARTUP_TIMEOUT;
     while TokioInstant::now() < deadline {
-        if daemon_socket_available(&config.daemon_addr).await {
+        if daemon_socket_available(config).await {
             return Ok(());
         }
         if let Ok(Some(status)) = child.try_wait() {
             // Another CLI invocation may have won the race to start the daemon.
-            if daemon_socket_available(&config.daemon_addr).await {
+            if daemon_socket_available(config).await {
                 return Ok(());
             }
             let output = read_daemon_log_since(&log_path, log_offset);
@@ -310,26 +332,46 @@ fn format_daemon_output(output: &str) -> String {
     format!(":\n{}", tail.join("\n"))
 }
 
-async fn daemon_socket_available(daemon_addr: &str) -> bool {
-    matches!(
-        timeout(
-            Duration::from_millis(250),
-            send_request(daemon_addr, &IpcRequest::Ping),
-        )
-        .await,
-        Ok(Ok(response)) if response.ok
+/// True when this user's daemon answers an authenticated ping. Anything else
+/// holding the address (another program, another user's process, a daemon
+/// that does not know this installation's IPC key) counts as unavailable.
+async fn daemon_socket_available(config: &AppConfig) -> bool {
+    match timeout(
+        Duration::from_millis(250),
+        send_request(config, &IpcRequest::Ping),
     )
+    .await
+    {
+        Ok(Ok(response)) => response.ok,
+        // Refused or not an oxmgr daemon: answer at once.
+        Ok(Err(_)) => false,
+        // Something holds the endpoint but did not answer in time. A busy
+        // daemon (slow host, CI runner) gets a longer second chance before the
+        // CLI decides it is gone and tries to start another one.
+        Err(_) => matches!(
+            timeout(
+                SLOW_DAEMON_PING_TIMEOUT,
+                send_request(config, &IpcRequest::Ping),
+            )
+            .await,
+            Ok(Ok(response)) if response.ok
+        ),
+    }
 }
 
-async fn bind_listener(daemon_addr: &str) -> Result<TcpListener> {
-    if daemon_socket_available(daemon_addr).await {
+const SLOW_DAEMON_PING_TIMEOUT: Duration = Duration::from_secs(3);
+
+async fn bind_listener(config: &AppConfig) -> Result<TcpListener> {
+    let daemon_addr = config.daemon_addr.as_str();
+    if daemon_socket_available(config).await {
         return Err(OxmgrError::DaemonAlreadyRunning.into());
     }
 
     TcpListener::bind(daemon_addr).await.map_err(|err| {
         let hint = if err.kind() == std::io::ErrorKind::AddrInUse {
             "; the address is held by another process that does not answer as an oxmgr daemon \
-             (free it or set OXMGR_DAEMON_ADDR to another address)"
+             (a daemon from oxmgr 0.6 or older can be stopped with `oxmgr daemon stop`; \
+             otherwise free it or set OXMGR_DAEMON_ADDR to another address)"
         } else {
             ""
         };
@@ -354,18 +396,41 @@ async fn bind_api_listener(api_addr: &str) -> Result<TcpListener> {
         .with_context(|| format!("failed to bind webhook API endpoint at {api_addr}"))
 }
 
+/// Upper bound on IPC clients that are still handshaking or sending their
+/// request. Each may hold up to [`ipc::MAX_REQUEST_BYTES`] in memory, so this
+/// caps what unauthenticated peers can make the daemon buffer.
+const MAX_PENDING_IPC_CLIENTS: usize = 64;
+/// Deadline for the handshake plus the request frame, so a peer that connects
+/// and stays silent (or drips bytes) cannot hold a slot.
+const IPC_REQUEST_READ_DEADLINE: Duration = Duration::from_secs(10);
+
 async fn handle_client(
-    mut stream: TcpStream,
+    stream: TcpStream,
     snapshot: DaemonSnapshot,
     command_tx: mpsc::UnboundedSender<ManagerCommand>,
+    key: &IpcKey,
+    slots: Arc<Semaphore>,
 ) -> Result<()> {
-    let request = read_json_line::<IpcRequest, _>(&mut stream).await?;
-    let response = if let Some(response) = execute_snapshot_request(&request, &snapshot).await {
-        response
-    } else {
-        send_ipc_command(&command_tx, request).await?
+    let mut conn = BufReader::new(stream);
+    let authenticated = {
+        let _slot = slots
+            .acquire_owned()
+            .await
+            .context("IPC client limiter closed")?;
+        timeout(
+            IPC_REQUEST_READ_DEADLINE,
+            ipc::accept_request(&mut conn, key),
+        )
+        .await
+        .context("timed out waiting for the IPC handshake and request")??
     };
-    write_json_line(&mut stream, &response).await
+    let response =
+        if let Some(response) = execute_snapshot_request(&authenticated.request, &snapshot).await {
+            response
+        } else {
+            send_ipc_command(&command_tx, authenticated.request.clone()).await?
+        };
+    ipc::respond(&mut conn, &authenticated, &response).await
 }
 
 async fn execute_request(
@@ -381,7 +446,17 @@ async fn execute_request(
         }
         IpcRequest::Start { spec } => match manager.start_process(*spec).await {
             Ok(process) => {
-                let mut response = IpcResponse::ok(format!("started {}", process.target_label()));
+                let message = if process.is_job() {
+                    format!(
+                        "scheduled {} on \"{}\", next run {}",
+                        process.target_label(),
+                        process.schedule.as_deref().unwrap_or_default(),
+                        crate::ui::format_until(process.next_run_at)
+                    )
+                } else {
+                    format!("started {}", process.target_label())
+                };
+                let mut response = IpcResponse::ok(message);
                 response.process = Some(process.redacted_for_transport());
                 response
             }
@@ -704,7 +779,7 @@ mod tests {
 
     use crate::config::AppConfig;
     use crate::hash::sha256_hex;
-    use crate::ipc::{read_json_line, write_json_line, IpcRequest, IpcResponse};
+    use crate::ipc::{write_frame, IpcKey, IpcRequest, IpcResponse};
     use crate::process::{
         DesiredState, HealthStatus, ManagedProcess, ProcessStatus, RestartPolicy, StartProcessSpec,
         DEFAULT_CRASH_RESTART_LIMIT,
@@ -1152,17 +1227,46 @@ mod tests {
             .local_addr()
             .expect("failed to resolve listener addr");
 
+        let mut config = test_config("daemon-ping-auth");
+        config.daemon_addr = addr.to_string();
+        let key = IpcKey::load_or_create(&crate::ipc::key_path(&config)).expect("key");
+
         let server = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.expect("accept failed");
-            let request: IpcRequest = read_json_line(&mut stream).await.expect("read failed");
-            assert!(matches!(request, IpcRequest::Ping));
-            write_json_line(&mut stream, &IpcResponse::ok("pong"))
+            let (stream, _) = listener.accept().await.expect("accept failed");
+            let mut conn = tokio::io::BufReader::new(stream);
+            let request = crate::ipc::accept_request(&mut conn, &key)
+                .await
+                .expect("handshake failed");
+            assert!(matches!(request.request, IpcRequest::Ping));
+            crate::ipc::respond(&mut conn, &request, &IpcResponse::ok("pong"))
                 .await
                 .expect("write failed");
         });
 
-        assert!(daemon_socket_available(&addr.to_string()).await);
+        assert!(daemon_socket_available(&config).await);
         server.await.expect("server task failed");
+    }
+
+    #[tokio::test]
+    async fn daemon_socket_available_rejects_unauthenticated_responder() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("failed to bind local listener");
+        let mut config = test_config("daemon-ping-squatter");
+        config.daemon_addr = listener.local_addr().expect("addr").to_string();
+
+        // Answers every connection like a pre-0.7 daemon (or a port squatter).
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let _ = write_frame(&mut stream, &IpcResponse::ok("pong")).await;
+            }
+        });
+
+        assert!(!daemon_socket_available(&config).await);
+        server.abort();
     }
 
     #[tokio::test]
@@ -1240,6 +1344,7 @@ mod tests {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         };
@@ -1312,6 +1417,7 @@ mod tests {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         };
@@ -1461,6 +1567,7 @@ mod tests {
         DaemonSnapshot {
             processes: Arc::new(RwLock::new(processes)),
             event_tx: crate::events::new_bus(),
+            history: crate::history::HistoryStore::default(),
         }
     }
 
@@ -1522,6 +1629,9 @@ mod tests {
             unified_logs: false,
             cron_restart: None,
             next_cron_restart: None,
+            schedule: None,
+            next_run_at: None,
+            job_runs: Vec::new(),
             last_error: None,
         }
     }

@@ -64,7 +64,8 @@ Common options:
 - `--pre-reload-cmd <command>`
 - `--reuse-port` (best-effort hint for SO_REUSEPORT on macOS/Linux)
 - `--log-date-format <format>` (e.g., `"%Y-%m-%d %H:%M:%S"` to prefix each log line with a timestamp)
-- `--cron-restart <expression>` (6-field cron expression for scheduled restarts; e.g., `"0 0 2 * * *"` for daily at 2 AM)
+- `--cron-restart <expression>` (cron expression for scheduled restarts of a running service, five fields or six with seconds; e.g., `"0 2 * * *"` for daily at 2 AM)
+- `--schedule <expression>` (cron times are in UTC; turns the command into a scheduled job that starts at each occurrence and runs to completion; e.g., `"0 3 * * *"`; see [Scheduled Jobs](./OXFILE.md#scheduled-jobs))
 
 Cluster mode notes:
 
@@ -152,6 +153,16 @@ oxmgr ui web --no-open  # only print the URL
 
 Full UI behavior and panel layout: [UI Guide](./UI.md).
 Foreground runtime details: [Runtime Mode (pm2-runtime style)](./RUNTIME.md).
+
+## Notifications
+
+```bash
+oxmgr notify list                                  # channels from <OXMGR_HOME>/notify.toml
+oxmgr notify test                                  # send a sample crash to every channel
+oxmgr notify test --channel ops --event job_failed # one channel, another sample
+```
+
+Channels (Slack, Discord, Telegram, ntfy, webhooks) are configured in `notify.toml`; see the [Notifications Guide](./NOTIFICATIONS.md).
 
 ## Config Commands
 

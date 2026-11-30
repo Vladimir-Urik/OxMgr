@@ -12,6 +12,7 @@ mod export;
 mod import;
 mod list;
 mod logs;
+mod notify;
 mod pull;
 mod reload;
 mod restart;
@@ -48,6 +49,7 @@ pub async fn run(command: Commands, config: &AppConfig) -> Result<()> {
                 command: DaemonCommand::Stop,
             }
             | Commands::Events { .. }
+            | Commands::Notify { .. }
     );
 
     if needs_daemon {
@@ -98,6 +100,7 @@ pub async fn run(command: Commands, config: &AppConfig) -> Result<()> {
             filter,
             json,
         } => events::run(config, process, filter, json).await,
+        Commands::Notify { command } => notify::run(config, command),
         Commands::Runtime { path, env, only } => runtime::run(config, path, env, only).await,
         Commands::Startup { system } => startup::run(system, config),
         Commands::Service { command, system } => service::run(command, system, config),

@@ -60,6 +60,8 @@ pub enum ProcessStatus {
     Restarting,
     /// The daemon could not start or manage the process successfully.
     Errored,
+    /// A scheduled job that is waiting for its next run.
+    Scheduled,
 }
 
 impl std::fmt::Display for ProcessStatus {
@@ -70,6 +72,7 @@ impl std::fmt::Display for ProcessStatus {
             ProcessStatus::Crashed => "crashed",
             ProcessStatus::Restarting => "restarting",
             ProcessStatus::Errored => "errored",
+            ProcessStatus::Scheduled => "scheduled",
         };
         write!(f, "{value}")
     }
@@ -197,6 +200,10 @@ pub struct StartProcessSpec {
     pub unified_logs: bool,
     #[serde(default)]
     pub cron_restart: Option<String>,
+    /// Cron expression that turns the process into a scheduled job: it is not
+    /// kept running, it is started at each occurrence and runs to completion.
+    #[serde(default)]
+    pub schedule: Option<String>,
     #[serde(default)]
     pub stdout_log_override: Option<PathBuf>,
     #[serde(default)]
@@ -310,6 +317,48 @@ pub struct ManagedProcess {
     pub cron_restart: Option<String>,
     #[serde(skip)]
     pub next_cron_restart: Option<u64>,
+    /// Cron expression for scheduled jobs (see `StartProcessSpec::schedule`).
+    #[serde(default)]
+    pub schedule: Option<String>,
+    /// Next time a scheduled job runs (epoch seconds).
+    #[serde(default)]
+    pub next_run_at: Option<u64>,
+    /// Most recent runs of a scheduled job, newest last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub job_runs: Vec<JobRun>,
+}
+
+/// How many finished runs a scheduled job keeps.
+pub const JOB_RUN_HISTORY: usize = 20;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+/// What started a run of a scheduled job.
+pub enum JobTrigger {
+    /// The cron schedule came due.
+    Schedule,
+    /// A user started it with `oxmgr restart` (or the dashboard).
+    Manual,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// One finished run of a scheduled job.
+pub struct JobRun {
+    pub started_at: u64,
+    pub finished_at: u64,
+    pub duration_secs: u64,
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<String>,
+    pub success: bool,
+    pub trigger: JobTrigger,
+}
+
+impl ManagedProcess {
+    /// Whether this process is a scheduled job rather than a long-running service.
+    pub fn is_job(&self) -> bool {
+        self.schedule.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -464,6 +513,7 @@ mod tests {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         };
@@ -659,6 +709,9 @@ mod tests {
             unified_logs: false,
             cron_restart: None,
             next_cron_restart: None,
+            schedule: None,
+            next_run_at: None,
+            job_runs: Vec::new(),
             last_error: None,
         }
     }
@@ -695,6 +748,7 @@ mod tests {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         }

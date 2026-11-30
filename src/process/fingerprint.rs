@@ -39,6 +39,7 @@ impl ManagedProcess {
             log_date_format: self.log_date_format.as_deref(),
             unified_logs: self.unified_logs,
             cron_restart: self.cron_restart.as_deref(),
+            schedule: self.schedule.as_deref(),
         })
     }
 
@@ -98,6 +99,7 @@ impl StartProcessSpec {
             log_date_format: self.log_date_format.as_deref(),
             unified_logs: self.unified_logs,
             cron_restart: self.cron_restart.as_deref(),
+            schedule: self.schedule.as_deref(),
         })
     }
 }
@@ -133,6 +135,7 @@ struct ProcessConfigRef<'a> {
     log_date_format: Option<&'a str>,
     unified_logs: bool,
     cron_restart: Option<&'a str>,
+    schedule: Option<&'a str>,
 }
 
 fn process_config_fingerprint(config: ProcessConfigRef<'_>) -> String {
@@ -240,6 +243,12 @@ fn process_config_fingerprint(config: ProcessConfigRef<'_>) -> String {
     payload.push_str("cron_restart=");
     if let Some(cron) = config.cron_restart {
         payload.push_str(cron);
+    }
+    // Only jobs add this line, so fingerprints of existing services stay the
+    // same and `apply` does not see every process as changed after upgrading.
+    if let Some(schedule) = config.schedule {
+        payload.push_str("\nschedule=");
+        payload.push_str(schedule);
     }
 
     sha256_hex(payload.as_bytes())

@@ -1,6 +1,6 @@
 // Shapes sent by the daemon (src/daemon/dashboard.rs, src/process.rs, src/events.rs).
 
-export type ProcessStatus = "running" | "stopped" | "crashed" | "restarting" | "errored";
+export type ProcessStatus = "running" | "stopped" | "crashed" | "restarting" | "errored" | "scheduled";
 export type HealthStatus = "unknown" | "healthy" | "unhealthy";
 
 export interface ManagedProcess {
@@ -29,6 +29,20 @@ export interface ManagedProcess {
   cluster_instances: number | null;
   watch: boolean;
   cron_restart: string | null;
+  /** Cron expression of a scheduled job; null for services. */
+  schedule?: string | null;
+  next_run_at?: number | null;
+  job_runs?: JobRun[];
+}
+
+export interface JobRun {
+  started_at: number;
+  finished_at: number;
+  duration_secs: number;
+  exit_code: number | null;
+  signal?: string | null;
+  success: boolean;
+  trigger: "schedule" | "manual";
 }
 
 export interface Session {
@@ -58,6 +72,14 @@ export interface BusEvent {
     restart_count?: number;
     delay_secs?: number;
     error?: string;
+    uptime_secs?: number;
+    failures?: number;
+    stderr_tail?: string[];
+    // job:finished
+    success?: boolean;
+    duration_secs?: number;
+    trigger?: string;
+    next_run_at?: number | null;
   };
 }
 

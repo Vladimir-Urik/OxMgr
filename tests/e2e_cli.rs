@@ -155,15 +155,6 @@ impl Drop for TestEnv {
     }
 }
 
-fn should_run_e2e(test_name: &str) -> bool {
-    if std::env::var("OXMGR_RUN_E2E").ok().as_deref() == Some("1") {
-        true
-    } else {
-        eprintln!("skipping {test_name} (set OXMGR_RUN_E2E=1 to run)");
-        false
-    }
-}
-
 fn wait_until<F>(timeout: Duration, mut predicate: F) -> bool
 where
     F: FnMut() -> bool,
@@ -346,12 +337,9 @@ fn force_kill_pid(pid: u32) {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_process_lifecycle() {
-    if !should_run_e2e("e2e_process_lifecycle") {
-        return;
-    }
-
     let env = TestEnv::new("lifecycle");
     let command = sleep_command(15);
 
@@ -406,12 +394,9 @@ fn e2e_process_lifecycle() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_restart_all_and_config_lifecycle_targets() {
-    if !should_run_e2e("e2e_restart_all_and_config_lifecycle_targets") {
-        return;
-    }
-
     let env = TestEnv::new("lifecycle-config-targets");
     let command = escape_toml_string(&sleep_command(25));
     let oxfile_path = env.write_file(
@@ -515,12 +500,9 @@ stop_timeout_secs = 1
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_validate_oxfile() {
-    if !should_run_e2e("e2e_validate_oxfile") {
-        return;
-    }
-
     let env = TestEnv::new("validate");
     let oxfile = format!(
         "{}/docs/examples/oxfile.web-stack.toml",
@@ -542,12 +524,9 @@ fn e2e_validate_oxfile() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_validate_accepts_ecosystem_json_input() {
-    if !should_run_e2e("e2e_validate_accepts_ecosystem_json_input") {
-        return;
-    }
-
     let env = TestEnv::new("validate-ecosystem-json");
     let ecosystem_path = env.write_file(
         "ecosystem.config.json",
@@ -570,12 +549,9 @@ fn e2e_validate_accepts_ecosystem_json_input() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_validate_accepts_ecosystem_js_input() {
-    if !should_run_e2e("e2e_validate_accepts_ecosystem_js_input") {
-        return;
-    }
-
     let env = TestEnv::new("validate-ecosystem-js");
     let ecosystem_path = env.write_file(
         "ecosystem.config.js",
@@ -614,12 +590,9 @@ module.exports = {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_convert_ecosystem_to_oxfile_and_validate() {
-    if !should_run_e2e("e2e_convert_ecosystem_to_oxfile_and_validate") {
-        return;
-    }
-
     let env = TestEnv::new("convert");
     let ecosystem_payload = json!({
         "apps": [
@@ -667,12 +640,9 @@ fn e2e_convert_ecosystem_to_oxfile_and_validate() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_apply_is_idempotent() {
-    if !should_run_e2e("e2e_apply_is_idempotent") {
-        return;
-    }
-
     let env = TestEnv::new("apply-idempotent");
     let command = escape_toml_string(&sleep_command(25));
     let oxfile = format!(
@@ -716,12 +686,9 @@ stop_timeout_secs = 1
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_apply_accepts_multiple_config_files() {
-    if !should_run_e2e("e2e_apply_accepts_multiple_config_files") {
-        return;
-    }
-
     let env = TestEnv::new("apply-multi-file");
     let command = escape_toml_string(&sleep_command(25));
     let core_path = env.write_file(
@@ -807,12 +774,9 @@ depends_on = ["db"]
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_reload_replaces_pid() {
-    if !should_run_e2e("e2e_reload_replaces_pid") {
-        return;
-    }
-
     let env = TestEnv::new("reload");
     let command = sleep_command(30);
     let start = env.run_vec(vec![
@@ -860,12 +824,9 @@ fn e2e_reload_replaces_pid() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_crash_auto_restart_replaces_pid() {
-    if !should_run_e2e("e2e_crash_auto_restart_replaces_pid") {
-        return;
-    }
-
     let env = TestEnv::new("crash-restart");
     let start = env.run_vec(vec![
         "start".to_string(),
@@ -918,12 +879,9 @@ fn e2e_crash_auto_restart_replaces_pid() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_logs_show_stdout_content() {
-    if !should_run_e2e("e2e_logs_show_stdout_content") {
-        return;
-    }
-
     let env = TestEnv::new("logs");
     let marker = "OXMGR_E2E_LOG_MARKER";
     let command = echo_and_sleep_command(marker, 15);
@@ -957,12 +915,9 @@ fn e2e_logs_show_stdout_content() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_apply_prune_removes_unmanaged_process() {
-    if !should_run_e2e("e2e_apply_prune_removes_unmanaged_process") {
-        return;
-    }
-
     let env = TestEnv::new("apply-prune");
 
     let start_orphan = env.run_vec(vec![
@@ -1040,12 +995,9 @@ stop_timeout_secs = 1
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_export_import_bundle_roundtrip() {
-    if !should_run_e2e("e2e_export_import_bundle_roundtrip") {
-        return;
-    }
-
     let env = TestEnv::new("bundle-roundtrip");
 
     let start = env.run_vec(vec![
@@ -1136,12 +1088,9 @@ fn e2e_export_import_bundle_roundtrip() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_start_applies_cwd_env_namespace_and_limits() {
-    if !should_run_e2e("e2e_start_applies_cwd_env_namespace_and_limits") {
-        return;
-    }
-
     let env = TestEnv::new("start-options");
     let working_dir = env.home.join("workspace/service-a");
     fs::create_dir_all(&working_dir).expect("failed to create working directory fixture");
@@ -1229,12 +1178,9 @@ fn e2e_start_applies_cwd_env_namespace_and_limits() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_start_defaults_cwd_to_invocation_directory() {
-    if !should_run_e2e("e2e_start_defaults_cwd_to_invocation_directory") {
-        return;
-    }
-
     let env = TestEnv::new("start-default-cwd");
     let working_dir = env.home.join("workspace/service-b");
     fs::create_dir_all(&working_dir).expect("failed to create working directory fixture");
@@ -1307,13 +1253,10 @@ fn e2e_start_defaults_cwd_to_invocation_directory() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 #[cfg(not(windows))]
 fn e2e_start_reuse_port_flag() {
-    if !should_run_e2e("e2e_start_reuse_port_flag") {
-        return;
-    }
-
     let env = TestEnv::new("reuse-port");
     let start = env.run_vec(vec![
         "start".to_string(),
@@ -1348,13 +1291,10 @@ fn e2e_start_reuse_port_flag() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 #[cfg(not(windows))]
 fn e2e_pre_reload_cmd_runs_on_reload() {
-    if !should_run_e2e("e2e_pre_reload_cmd_runs_on_reload") {
-        return;
-    }
-
     let env = TestEnv::new("pre-reload-cmd");
     let marker_path = env.home.join("pre-reload/marker.txt");
     let marker_parent = marker_path.parent().expect("marker should have parent dir");
@@ -1402,13 +1342,10 @@ fn e2e_pre_reload_cmd_runs_on_reload() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 #[cfg(windows)]
 fn e2e_pre_reload_cmd_runs_on_reload_windows() {
-    if !should_run_e2e("e2e_pre_reload_cmd_runs_on_reload_windows") {
-        return;
-    }
-
     let env = TestEnv::new("pre-reload-cmd-win");
     let marker_path = env.home.join("pre-reload/marker.txt");
     let marker_parent = marker_path.parent().expect("marker should have parent dir");
@@ -1457,12 +1394,9 @@ fn e2e_pre_reload_cmd_runs_on_reload_windows() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_validate_profile_and_only_reports_expanded_processes() {
-    if !should_run_e2e("e2e_validate_profile_and_only_reports_expanded_processes") {
-        return;
-    }
-
     let env = TestEnv::new("validate-profile-only");
     let oxfile = format!(
         "{}/docs/examples/oxfile.profiles.toml",
@@ -1488,12 +1422,9 @@ fn e2e_validate_profile_and_only_reports_expanded_processes() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_validate_rejects_only_filter_without_matches() {
-    if !should_run_e2e("e2e_validate_rejects_only_filter_without_matches") {
-        return;
-    }
-
     let env = TestEnv::new("validate-only-miss");
     let oxfile = format!(
         "{}/docs/examples/oxfile.profiles.toml",
@@ -1514,12 +1445,9 @@ fn e2e_validate_rejects_only_filter_without_matches() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_validate_rejects_invalid_cluster_command() {
-    if !should_run_e2e("e2e_validate_rejects_invalid_cluster_command") {
-        return;
-    }
-
     let env = TestEnv::new("validate-bad-cluster");
     let oxfile = env.write_file(
         "fixtures/oxfile.bad-cluster.toml",
@@ -1547,12 +1475,9 @@ cluster_instances = 2
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_import_oxfile_profile_and_only_expands_instances() {
-    if !should_run_e2e("e2e_import_oxfile_profile_and_only_expands_instances") {
-        return;
-    }
-
     let env = TestEnv::new("import-profile-only");
     let sleep = escape_toml_string(&sleep_command(25));
     let oxfile = format!(
@@ -1641,12 +1566,9 @@ disabled = true
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_export_rejects_existing_output_file() {
-    if !should_run_e2e("e2e_export_rejects_existing_output_file") {
-        return;
-    }
-
     let env = TestEnv::new("export-existing-file");
     let start = env.run_vec(vec![
         "start".to_string(),
@@ -1688,12 +1610,9 @@ fn e2e_export_rejects_existing_output_file() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_doctor_reports_running_daemon_and_processes() {
-    if !should_run_e2e("e2e_doctor_reports_running_daemon_and_processes") {
-        return;
-    }
-
     let env = TestEnv::new("doctor");
     let start = env.run_vec(vec![
         "start".to_string(),
@@ -1732,12 +1651,9 @@ fn e2e_doctor_reports_running_daemon_and_processes() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_start_rejects_cluster_instances_without_cluster() {
-    if !should_run_e2e("e2e_start_rejects_cluster_instances_without_cluster") {
-        return;
-    }
-
     let env = TestEnv::new("start-bad-cluster");
     let output = env.run_vec(vec![
         "start".to_string(),
@@ -1761,12 +1677,9 @@ fn e2e_start_rejects_cluster_instances_without_cluster() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_list_empty_prints_no_managed_processes() {
-    if !should_run_e2e("e2e_list_empty_prints_no_managed_processes") {
-        return;
-    }
-
     let env = TestEnv::new("list-empty");
     let list = env.run(&["list"]);
     assert!(
@@ -1782,12 +1695,9 @@ fn e2e_list_empty_prints_no_managed_processes() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_list_json_emits_array_of_processes() {
-    if !should_run_e2e("e2e_list_json_emits_array_of_processes") {
-        return;
-    }
-
     let env = TestEnv::new("list-json");
 
     // Empty environment: --json must emit a valid empty JSON array and exit cleanly.
@@ -1881,12 +1791,9 @@ fn e2e_list_json_emits_array_of_processes() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_stop_clears_pid_and_marks_process_stopped() {
-    if !should_run_e2e("e2e_stop_clears_pid_and_marks_process_stopped") {
-        return;
-    }
-
     let env = TestEnv::new("stop-status");
     let start = env.run_vec(vec![
         "start".to_string(),
@@ -1947,12 +1854,9 @@ fn e2e_stop_clears_pid_and_marks_process_stopped() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_doctor_warns_when_daemon_not_running() {
-    if !should_run_e2e("e2e_doctor_warns_when_daemon_not_running") {
-        return;
-    }
-
     let env = TestEnv::new("doctor-no-daemon");
     let doctor = env.run(&["doctor"]);
     assert!(
@@ -1972,12 +1876,9 @@ fn e2e_doctor_warns_when_daemon_not_running() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_daemon_stop_reports_not_running_when_idle() {
-    if !should_run_e2e("e2e_daemon_stop_reports_not_running_when_idle") {
-        return;
-    }
-
     let env = TestEnv::new("daemon-stop-idle");
     let output = env.run(&["daemon", "stop"]);
     assert!(
@@ -1993,12 +1894,9 @@ fn e2e_daemon_stop_reports_not_running_when_idle() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_apply_profile_with_all_apps_disabled_reports_no_apps() {
-    if !should_run_e2e("e2e_apply_profile_with_all_apps_disabled_reports_no_apps") {
-        return;
-    }
-
     let env = TestEnv::new("apply-no-apps");
     let oxfile = env.write_file(
         "fixtures/oxfile.no-apps.toml",
@@ -2038,12 +1936,9 @@ disabled = true
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_logs_lines_returns_only_tail() {
-    if !should_run_e2e("e2e_logs_lines_returns_only_tail") {
-        return;
-    }
-
     let env = TestEnv::new("logs-tail");
     let first = "OXMGR_E2E_FIRST";
     let second = "OXMGR_E2E_SECOND";
@@ -2077,12 +1972,9 @@ fn e2e_logs_lines_returns_only_tail() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_missing_target_commands_report_process_not_found() {
-    if !should_run_e2e("e2e_missing_target_commands_report_process_not_found") {
-        return;
-    }
-
     let env = TestEnv::new("missing-targets");
     let commands = [
         vec!["status".to_string(), "missing-app".to_string()],
@@ -2112,12 +2004,9 @@ fn e2e_missing_target_commands_report_process_not_found() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_reports_daemon_startup_failure_when_endpoint_is_occupied() {
-    if !should_run_e2e("e2e_reports_daemon_startup_failure_when_endpoint_is_occupied") {
-        return;
-    }
-
     let env = TestEnv::new("daemon-endpoint-busy");
     // A listener that never answers pings stands in for a stale socket left
     // behind by a killed daemon.
@@ -2157,12 +2046,9 @@ fn e2e_reports_daemon_startup_failure_when_endpoint_is_occupied() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_daemon_starts_when_api_port_is_occupied() {
-    if !should_run_e2e("e2e_daemon_starts_when_api_port_is_occupied") {
-        return;
-    }
-
     let env = TestEnv::new("api-port-busy");
     let _squatter = TcpListener::bind(&env.api_addr).expect("failed to occupy API address");
 
@@ -2340,12 +2226,9 @@ fn start_dashboard_app(env: &TestEnv, name: &str) {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_web_dashboard_is_disabled_by_default() {
-    if !should_run_e2e("e2e_web_dashboard_is_disabled_by_default") {
-        return;
-    }
-
     let env = TestEnv::new("dashboard-off");
     start_dashboard_app(&env, "dash-off");
 
@@ -2417,12 +2300,9 @@ fn e2e_web_dashboard_is_disabled_by_default() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_web_dashboard_streams_over_websocket_and_guards_actions() {
-    if !should_run_e2e("e2e_web_dashboard_streams_over_websocket_and_guards_actions") {
-        return;
-    }
-
     let env = TestEnv::new("dashboard-on").with_env("OXMGR_DASHBOARD", "1");
     start_dashboard_app(&env, "dash-app");
     let origin = format!("http://{}", env.api_addr);
@@ -2568,12 +2448,9 @@ fn e2e_web_dashboard_streams_over_websocket_and_guards_actions() {
 }
 
 #[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
 #[serial]
 fn e2e_web_dashboard_sign_in_session_and_authenticated_websocket() {
-    if !should_run_e2e("e2e_web_dashboard_sign_in_session_and_authenticated_websocket") {
-        return;
-    }
-
     let env = TestEnv::new("dashboard-auth")
         .with_env("OXMGR_DASHBOARD", "1")
         .with_env("OXMGR_DASHBOARD_USER", "admin")

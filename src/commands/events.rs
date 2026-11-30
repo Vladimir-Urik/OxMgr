@@ -147,6 +147,20 @@ fn print_event(event: &BusEvent) {
                 process.name, data.failures, data.error
             );
         }
+        JobFinished { process, data, .. } => {
+            let (color, outcome) = if data.success {
+                ("32", "ok")
+            } else {
+                ("31", "failed")
+            };
+            println!(
+                "[{ts}] \x1b[{color}mjob:finished\x1b[0m      {}  {outcome} exit_code={} duration={}s trigger={}",
+                process.name,
+                fmt_opt(data.exit_code),
+                data.duration_secs,
+                data.trigger
+            );
+        }
         DaemonShutdown { .. } => {
             println!("[{ts}] \x1b[33mdaemon:shutdown\x1b[0m");
         }
@@ -167,6 +181,7 @@ fn event_at(event: &BusEvent) -> u64 {
         | BusEvent::LogErr { at, .. }
         | BusEvent::HealthHealthy { at, .. }
         | BusEvent::HealthUnhealthy { at, .. }
+        | BusEvent::JobFinished { at, .. }
         | BusEvent::DaemonShutdown { at } => *at,
     }
 }

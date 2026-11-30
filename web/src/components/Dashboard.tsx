@@ -1,33 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { clockTime, formatBytes, formatPercent, ISSUE_STATUSES, sparkline } from "../format";
-import type { Action, BusEvent, ManagedProcess, ProcessStatus, Session } from "../types";
+import type { Action, BusEvent, ManagedProcess, Session } from "../types";
 import { useLive } from "../useLive";
+import { describeEvent, eventKey } from "../events";
 import { isModalOpen, useModal } from "../useModal";
 import { EnvLabel } from "./EnvLabel";
 import { LogoutIcon, Logo, SearchIcon, Sparkline } from "./Icons";
-import { ProcessDrawer } from "./ProcessDrawer";
+import { Alerts } from "./Alerts";
+import { ProcessDrawer, type DrawerTab } from "./ProcessDrawer";
 import { ProcessTable, type ProcessGroup } from "./ProcessTable";
 
-type Filter = "all" | "running" | "issues" | "stopped";
+type Filter = "all" | "running" | "issues" | "stopped" | "jobs";
 type Confirm = { title: string; body: string; label: string; danger: boolean; run: () => Promise<void> };
 type Toast = { id: number; text: string; bad: boolean };
 
 // The predicate is called `accepts`, not `match`: a `.match(...)` call reads
 // like String.prototype.match to static analysis (CodeQL js/regex-injection).
-const FILTERS: { id: Filter; label: string; accepts: (s: ProcessStatus) => boolean }[] = [
+const FILTERS: { id: Filter; label: string; accepts: (p: ManagedProcess) => boolean }[] = [
   { id: "all", label: "All", accepts: () => true },
-  { id: "running", label: "Running", accepts: (s) => s === "running" },
-  { id: "issues", label: "Issues", accepts: (s) => ISSUE_STATUSES.includes(s) },
-  { id: "stopped", label: "Stopped", accepts: (s) => s === "stopped" },
+  { id: "running", label: "Running", accepts: (p) => p.status === "running" },
+  { id: "issues", label: "Issues", accepts: (p) => ISSUE_STATUSES.includes(p.status) || lastRunFailed(p) },
+  { id: "stopped", label: "Stopped", accepts: (p) => p.status === "stopped" },
+  { id: "jobs", label: "Jobs", accepts: (p) => Boolean(p.schedule) },
 ];
+
+function lastRunFailed(process: ManagedProcess): boolean {
+  const last = process.job_runs?.at(-1);
+  return Boolean(process.schedule && last && !last.success);
+}
 
 export function Dashboard({ session, onSignedOut }: { session: Session; onSignedOut: () => void }) {
   const live = useLive(onSignedOut);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [grouped, setGrouped] = useState(true);
-  const [open, setOpen] = useState<{ name: string; tab: "logs" | "details" } | null>(null);
+  const [open, setOpen] = useState<{ name: string; tab: DrawerTab } | null>(null);
+  const [savedEvents, setSavedEvents] = useState<BusEvent[]>([]);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -80,8 +89,51 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
     [toast],
   );
 
+  // Saved history, so recent events and alerts survive a page reload.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .history(undefined, 100)
+      .then((events) => !cancelled && setSavedEvents(events))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const allEvents = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: BusEvent[] = [];
+    for (const event of [...live.events, ...savedEvents]) {
+      const key = eventKey(event);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(event);
+    }
+    return merged.sort((a, b) => b.at - a.at);
+  }, [live.events, savedEvents]);
+
+  const openHistory = useCallback((name: string) => setOpen({ name, tab: "history" }), []);
+
   const onAction = useCallback(
     (process: ManagedProcess, action: Action) => {
+      if (process.schedule) {
+        if (action === "stop") {
+          const running = process.status === "running";
+          setConfirm({
+            title: running ? `Stop this run of ${process.name}?` : `Pause ${process.name}?`,
+            body: running
+              ? "The current run is stopped and the schedule is paused until you run or resume the job."
+              : "The job will not run on its schedule until you run or resume it.",
+            label: running ? "Stop run" : "Pause",
+            danger: true,
+            run: () => runAction(process.name, "stop"),
+          });
+        } else {
+          void runAction(process.name, "restart");
+        }
+        return;
+      }
       if (action === "stop" || (action === "restart" && process.status === "running")) {
         const verb = action === "stop" ? "Stop" : "Restart";
         setConfirm({
@@ -103,9 +155,9 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
 
   const processes = live.processes ?? [];
   const counts = useMemo(() => {
-    const result: Record<Filter, number> = { all: 0, running: 0, issues: 0, stopped: 0 };
+    const result: Record<Filter, number> = { all: 0, running: 0, issues: 0, stopped: 0, jobs: 0 };
     for (const process of processes) {
-      for (const f of FILTERS) if (f.accepts(process.status)) result[f.id] += 1;
+      for (const f of FILTERS) if (f.accepts(process)) result[f.id] += 1;
     }
     return result;
   }, [processes]);
@@ -114,7 +166,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
     const needle = query.trim().toLowerCase();
     const accepts = FILTERS.find((f) => f.id === filter)!.accepts;
     const visible = processes
-      .filter((p) => accepts(p.status))
+      .filter((p) => accepts(p))
       .filter(
         (p) =>
           !needle ||
@@ -133,7 +185,9 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
   }, [processes, query, filter, grouped]);
 
   const namespaces = new Set(processes.map((p) => p.namespace ?? "default")).size;
-  const issues = processes.filter((p) => ISSUE_STATUSES.includes(p.status));
+  const issues = processes.filter((p) => ISSUE_STATUSES.includes(p.status) || lastRunFailed(p));
+  const services = processes.filter((p) => !p.schedule);
+  const runningServices = services.filter((p) => p.status === "running").length;
   const totalCpu = live.cpuHistory.at(-1) ?? 0;
   const totalMem = live.memHistory.at(-1) ?? 0;
   const openProcess = open ? processes.find((p) => p.name === open.name) : undefined;
@@ -172,6 +226,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
             <span className="kbd" aria-hidden="true">/</span>
           </label>
           <div className="top-actions">
+          <Alerts events={allEvents} liveEvents={live.events} nowSecs={nowSecs + live.clockOffset} onOpen={openHistory} />
           <button
             type="button"
             className="btn"
@@ -214,17 +269,20 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
         <section className="kpis" aria-label="Summary">
           <Kpi
             label="Running"
-            value={String(counts.running)}
-            unit={`/ ${processes.length}`}
+            value={String(runningServices)}
+            unit={`/ ${services.length}`}
             tag={counts.stopped ? `${counts.stopped} stopped` : ""}
-            sub={counts.running === processes.length ? "everything is up" : `${processes.length - counts.running} not running`}
+            sub={
+              (runningServices === services.length ? "every service is up" : `${services.length - runningServices} not running`) +
+              (counts.jobs ? `, ${counts.jobs} scheduled ${counts.jobs === 1 ? "job" : "jobs"}` : "")
+            }
           />
           <Kpi
             label="Issues"
             value={String(issues.length)}
             tag={issues.map((p) => p.name).join(", ")}
             tagColor="var(--bad-text)"
-            sub={issues.length ? issues.map((p) => p.status).join(", ") : "no crashed processes"}
+            sub={issues.length ? issues.map((p) => (lastRunFailed(p) ? "job failed" : p.status)).join(", ") : "no crashed processes"}
           />
           <Kpi
             label="Total CPU"
@@ -282,12 +340,16 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
 
         <section className="card events" aria-label="Recent events">
           <h2>Recent events</h2>
-          {live.events.length === 0 ? (
+          {allEvents.length === 0 ? (
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>Lifecycle events appear here as they happen.</p>
           ) : (
             <div className="event-grid">
-              {live.events.slice(0, 8).map((event, index) => (
-                <EventItem key={`${event.at}-${index}`} event={event} />
+              {allEvents.slice(0, 8).map((event) => (
+                <EventItem
+                  key={eventKey(event)}
+                  event={event}
+                  onOpen={event.process?.name ? () => openHistory(event.process!.name) : undefined}
+                />
               ))}
             </div>
           )}
@@ -301,6 +363,7 @@ export function Dashboard({ session, onSignedOut }: { session: Session; onSigned
           nowSecs={nowSecs + live.clockOffset}
           busy={busy.has(openProcess.name)}
           followLogs={live.followLogs}
+          liveEvents={live.events}
           onTab={(tab) => setOpen({ name: openProcess.name, tab })}
           onAction={onAction}
           onClose={() => setOpen(null)}
@@ -352,49 +415,26 @@ function Kpi(props: {
   );
 }
 
-function EventItem({ event }: { event: BusEvent }) {
-  const [kind, tone] = describe(event.event);
+function EventItem({ event, onOpen }: { event: BusEvent; onOpen?: () => void }) {
+  const view = describeEvent(event);
   const name = event.process?.name ?? "daemon";
-  const detail =
-    event.data?.exit_code !== undefined && event.data.exit_code !== null
-      ? `exit ${event.data.exit_code}`
-      : event.data?.error ?? event.data?.status ?? "";
-  return (
-    <div className="event">
+  const content = (
+    <>
       <time>{clockTime(event.at)}</time>
-      <p title={`${kind} ${name} ${detail}`}>
-        <span className={`kind ${tone}`}>{kind}</span>
+      <p title={`${name} ${view.label}${view.detail ? `, ${view.detail}` : ""}`}>
+        <span className={`kind ${view.tone}`}>{view.label}</span>
         {name}
-        {detail && <span className="muted"> · {detail}</span>}
+        {view.detail && <span className="muted">, {view.detail}</span>}
       </p>
-    </div>
+    </>
   );
-}
-
-function describe(name: string): [string, "ok" | "bad" | "accent" | "plain"] {
-  switch (name) {
-    case "process:online":
-    case "process:started":
-      return ["started", "ok"];
-    case "process:restarting":
-      return ["restarting", "accent"];
-    case "process:crashed":
-      return ["crashed", "bad"];
-    case "process:errored":
-      return ["errored", "bad"];
-    case "process:stopped":
-      return ["stopped", "plain"];
-    case "process:exited":
-      return ["exited", "plain"];
-    case "health:healthy":
-      return ["healthy", "ok"];
-    case "health:unhealthy":
-      return ["unhealthy", "bad"];
-    case "daemon:shutdown":
-      return ["shutdown", "bad"];
-    default:
-      return [name, "plain"];
-  }
+  return onOpen ? (
+    <button type="button" className="event" onClick={onOpen}>
+      {content}
+    </button>
+  ) : (
+    <div className="event">{content}</div>
+  );
 }
 
 function ConfirmDialog({ confirm, onClose }: { confirm: Confirm; onClose: () => void }) {

@@ -66,12 +66,8 @@ jobs:
 
       - name: Cargo e2e tests (Unix)
         if: runner.os != 'Windows'
-        env:
-          OXMGR_RUN_E2E: "1"
-        run: cargo test --test e2e_cli -- --nocapture
+        run: cargo test --test e2e_cli -- --ignored --nocapture
 
       - name: Cargo e2e tests (Windows)
         if: runner.os == 'Windows'
-        env:
-          OXMGR_RUN_E2E: "1"
-        run: cargo test --test e2e_cli -- --nocapture --test-threads=1
+        run: cargo test --test e2e_cli -- --ignored --nocapture --test-threads=1

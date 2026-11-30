@@ -158,7 +158,8 @@ Details:
 - `pull_secret`: secret used by webhook endpoint `POST /pull/<name|id>`
 - `log_date_format`: date format string (e.g., `"%Y-%m-%d %H:%M:%S"`) to prefix each log line
 - `unified_logs`: bool (`true` merges stdout/stderr into one log file)
-- `cron_restart`: cron expression (6-field: `"second minute hour day month dayofweek"`) for scheduled restarts
+- `cron_restart`: cron expression for scheduled restarts of a running service (five fields, or six with seconds first)
+- `schedule`: cron expression that makes the app a scheduled job: it is started at each occurrence and runs to completion instead of being kept running (see [Scheduled Jobs](#scheduled-jobs))
 - `[apps.logs]` (or `[defaults.logs]`): optional table to override log file destinations
   - `stdout`: custom path for the stdout log file
   - `stderr`: custom path for the stderr log file
@@ -339,15 +340,21 @@ Restart processes on a cron schedule without daemon restart:
 cron_restart = "0 0 2 * * *"
 ```
 
-Cron expression format (6 fields):
+Cron expressions take the standard five fields, or six with a leading seconds field:
 
 ```
+minute hour day month dayofweek
 second minute hour day month dayofweek
 ```
+
+Times are in UTC: `"0 3 * * *"` runs at 03:00 UTC, whatever the server's time zone is.
+
+Weekday names (`MON`…`SUN`) only work in the day-of-week field and month names (`JAN`…`DEC`) only in the month field. An invalid expression is rejected by `oxmgr start`, `apply`, `import` and `validate`.
 
 Examples:
 
 ```toml
+cron_restart = "0 2 * * *"        # Daily at 2:00 AM (five fields)
 cron_restart = "0 0 2 * * *"      # Daily at 2:00 AM
 cron_restart = "0 0 */6 * * *"    # Every 6 hours (00:00, 06:00, 12:00, 18:00)
 cron_restart = "0 * * * * *"      # Every hour
@@ -453,3 +460,32 @@ See ready-to-use files in [`docs/examples`](/Users/vladimirurik/Documents/dev/ru
 - [`oxfile.profiles.toml`](/Users/vladimirurik/Documents/dev/rust/oxmgr/docs/examples/oxfile.profiles.toml)
 - [`oxfile.monorepo.toml`](/Users/vladimirurik/Documents/dev/rust/oxmgr/docs/examples/oxfile.monorepo.toml)
 - [`oxfile.apply-idempotent.toml`](/Users/vladimirurik/Documents/dev/rust/oxmgr/docs/examples/oxfile.apply-idempotent.toml)
+
+## Scheduled Jobs
+
+A command that should run on a schedule and exit, such as a backup, a report or a cleanup, is a scheduled job, not a service:
+
+```toml
+[[apps]]
+name = "nightly-backup"
+command = "./scripts/backup.sh"
+cwd = "/srv/app"
+schedule = "0 3 * * *"    # every day at 03:00 UTC
+```
+
+The same from the CLI:
+
+```bash
+oxmgr start "./scripts/backup.sh" --name nightly-backup --schedule "0 3 * * *"
+```
+
+Behavior:
+
+- cron times are in UTC
+- the job is registered with status `scheduled` and is not started until its first occurrence
+- at each occurrence it is started and runs to completion; it is never auto-restarted, whatever `restart_policy` says
+- a failed run (non-zero exit or a signal) is recorded and reported (see [Notifications](./NOTIFICATIONS.md)); the next occurrence runs as usual
+- if a run is still going when the next occurrence comes due, that occurrence is skipped
+- the last 20 runs are kept with start time, duration, exit code, signal and trigger (`schedule` or `manual`); `oxmgr status <job>` shows the next run and the last run, the web dashboard shows a chart of them
+- `oxmgr restart <job>` runs it now, `oxmgr stop <job>` pauses the schedule until the next `restart`
+- a job cannot also set `cron_restart`, `watch` or `cluster_mode`

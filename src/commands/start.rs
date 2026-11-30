@@ -28,7 +28,7 @@ pub(crate) async fn run(config: &AppConfig, args: StartCommand) -> Result<()> {
     let spec = build_start_spec(args)?;
 
     let response = send_request(
-        &config.daemon_addr,
+        config,
         &IpcRequest::Start {
             spec: Box::new(spec),
         },
@@ -94,6 +94,7 @@ fn build_start_spec(args: StartCommand) -> Result<StartProcessSpec> {
         log_date_format: args.log_date_format,
         unified_logs: false,
         cron_restart: args.cron_restart,
+        schedule: args.schedule,
         stdout_log_override: None,
         stderr_log_override: None,
     })

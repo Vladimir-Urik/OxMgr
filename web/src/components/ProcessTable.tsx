@@ -1,7 +1,9 @@
 import { Fragment, type MouseEvent } from "react";
-import { commandLine, formatBytes, formatPercent, ISSUE_STATUSES, statusLabel, uptime } from "../format";
+import { commandLine, formatBytes, formatPercent, ISSUE_STATUSES, relativeTime, statusLabel, uptime } from "../format";
+import { stripAnsi } from "../ansi";
 import type { Action, ManagedProcess } from "../types";
-import { AlertIcon, PlayIcon, RestartIcon, StopIcon, TerminalIcon } from "./Icons";
+import { AlertIcon, ClockIcon, PlayIcon, RestartIcon, StopIcon, TerminalIcon } from "./Icons";
+import type { DrawerTab } from "./ProcessDrawer";
 
 export interface ProcessGroup {
   name: string;
@@ -14,7 +16,7 @@ interface Props {
   nowSecs: number;
   busy: Set<string>;
   onAction: (process: ManagedProcess, action: Action) => void;
-  onOpen: (process: ManagedProcess, tab: "logs" | "details") => void;
+  onOpen: (process: ManagedProcess, tab: DrawerTab) => void;
 }
 
 export function ProcessTable({ groups, grouped, nowSecs, busy, onAction, onOpen }: Props) {
@@ -83,7 +85,10 @@ function Row({
   onOpen: Props["onOpen"];
 }) {
   const running = process.status === "running" || process.status === "restarting";
-  const failed = ISSUE_STATUSES.includes(process.status);
+  const job = Boolean(process.schedule);
+  const paused = job && process.desired_state === "stopped";
+  const lastRun = process.job_runs?.at(-1);
+  const failed = ISSUE_STATUSES.includes(process.status) || (job && lastRun !== undefined && !lastRun.success);
   const error = failed ? process.last_error ?? process.last_health_error : null;
   const cpuWidth = Math.min(100, Math.max(running ? 3 : 0, process.cpu_percent * 4));
   const stop = (event: MouseEvent<HTMLTableCellElement>) => event.stopPropagation();
@@ -96,13 +101,27 @@ function Row({
           <div className="proc-cmd" title={commandLine(process)}>{commandLine(process)}</div>
         </td>
         <td>
-          <span className={`pill ${process.status}`}>
+          <span className={`pill ${paused ? "stopped" : process.status}`}>
             <span className="dot" />
-            {statusLabel(process.status)}
+            {paused ? "Paused" : statusLabel(process.status)}
           </span>
+          {job && (
+            <div className="job-tag" title={`Runs on "${process.schedule}"`}>
+              <ClockIcon width={12} height={12} />
+              {process.schedule}
+            </div>
+          )}
         </td>
         <td className="num">{process.pid ?? "-"}</td>
-        <td className="num">{uptime(process, nowSecs)}</td>
+        <td className="num">
+          {job && !running ? (
+            <span className="next-run" title="Next scheduled run">
+              {paused || !process.next_run_at ? "-" : relativeTime(process.next_run_at, nowSecs)}
+            </span>
+          ) : (
+            uptime(process, nowSecs)
+          )}
+        </td>
         <td>
           <div className="cpu-cell">
             <div className="bar" aria-hidden="true">
@@ -119,11 +138,40 @@ function Row({
           <span className="muted">/{process.max_restarts}</span>
         </td>
         <td>
-          <span className={`health ${process.health_status}`}>{process.health_status}</span>
+          {job ? (
+            <span className={`health ${lastRun ? (lastRun.success ? "healthy" : "unhealthy") : "unknown"}`}>
+              {lastRun ? (lastRun.success ? "last run ok" : "last run failed") : "not run yet"}
+            </span>
+          ) : (
+            <span className={`health ${process.health_status}`}>{process.health_status}</span>
+          )}
         </td>
         <td onClick={stop}>
           <div className="actions">
-            {running ? (
+            {job ? (
+              <>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Run ${process.name} now`}
+                  title={paused ? "Resume and run now" : "Run now"}
+                  disabled={busy || running}
+                  onClick={() => onAction(process, "restart")}
+                >
+                  <PlayIcon />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn danger"
+                  aria-label={running ? `Stop this run of ${process.name}` : `Pause ${process.name}`}
+                  title={running ? "Stop run" : "Pause schedule"}
+                  disabled={busy || paused}
+                  onClick={() => onAction(process, "stop")}
+                >
+                  <StopIcon width={13} height={13} />
+                </button>
+              </>
+            ) : running ? (
               <button
                 type="button"
                 className="icon-btn"
@@ -146,16 +194,18 @@ function Row({
                 <PlayIcon />
               </button>
             )}
-            <button
-              type="button"
-              className="icon-btn danger"
-              aria-label={`Stop ${process.name}`}
-              title="Stop"
-              disabled={busy || !running}
-              onClick={() => onAction(process, "stop")}
-            >
-              <StopIcon width={13} height={13} />
-            </button>
+            {!job && (
+              <button
+                type="button"
+                className="icon-btn danger"
+                aria-label={`Stop ${process.name}`}
+                title="Stop"
+                disabled={busy || !running}
+                onClick={() => onAction(process, "stop")}
+              >
+                <StopIcon width={13} height={13} />
+              </button>
+            )}
             <button type="button" className="btn btn-sm" onClick={() => onOpen(process, "logs")}>
               <TerminalIcon width={14} height={14} />
               Logs
@@ -168,10 +218,10 @@ function Row({
           <td colSpan={9}>
             <div className="error-box">
               <AlertIcon width={16} height={16} style={{ color: "var(--bad)", flex: "none" }} />
-              <code>{lastLines(error, 3)}</code>
+              <code>{lastLines(stripAnsi(error), 3)}</code>
               {process.last_exit_code !== null && <span className="muted">exit {process.last_exit_code}</span>}
-              <button type="button" className="link-btn" onClick={() => onOpen(process, "logs")}>
-                View stderr
+              <button type="button" className="link-btn" onClick={() => onOpen(process, job ? "history" : "logs")}>
+                {job ? "View runs" : "View stderr"}
               </button>
             </div>
           </td>

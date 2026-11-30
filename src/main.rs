@@ -15,12 +15,15 @@ mod env_expand;
 mod errors;
 mod events;
 mod hash;
+mod history;
 mod ipc;
 mod js_config;
 mod logging;
+mod notify;
 mod oxfile;
 mod process;
 mod process_manager;
+mod schedule;
 mod storage;
 mod ui;
 

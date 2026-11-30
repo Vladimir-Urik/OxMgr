@@ -48,7 +48,7 @@ pub(crate) async fn run(
         return Ok(());
     }
 
-    let list_response = send_request(&config.daemon_addr, &IpcRequest::List).await?;
+    let list_response = send_request(config, &IpcRequest::List).await?;
     let list_response = expect_ok(list_response)?;
     let current = list_response.processes;
 
@@ -64,9 +64,7 @@ pub(crate) async fn run(
         match action {
             ApplyAction::Start(spec) => {
                 let name = spec_name_owned(&spec);
-                let response =
-                    send_request(&config.daemon_addr, &start_request_from_spec(spec.clone()))
-                        .await?;
+                let response = send_request(config, &start_request_from_spec(spec.clone())).await?;
                 if response.ok {
                     created = created.saturating_add(1);
                 } else {
@@ -75,7 +73,7 @@ pub(crate) async fn run(
             }
             ApplyAction::Restart(name) => {
                 let response = send_request(
-                    &config.daemon_addr,
+                    config,
                     &IpcRequest::Restart {
                         target: name.clone(),
                     },
@@ -90,7 +88,7 @@ pub(crate) async fn run(
             ApplyAction::Recreate(spec) => {
                 let name = spec_name_owned(&spec);
                 let delete = send_request(
-                    &config.daemon_addr,
+                    config,
                     &IpcRequest::Delete {
                         target: name.clone(),
                     },
@@ -101,9 +99,7 @@ pub(crate) async fn run(
                     continue;
                 }
 
-                let start =
-                    send_request(&config.daemon_addr, &start_request_from_spec(spec.clone()))
-                        .await?;
+                let start = send_request(config, &start_request_from_spec(spec.clone())).await?;
                 if start.ok {
                     updated = updated.saturating_add(1);
                 } else {
@@ -112,7 +108,7 @@ pub(crate) async fn run(
             }
             ApplyAction::Delete(name) => {
                 let response = send_request(
-                    &config.daemon_addr,
+                    config,
                     &IpcRequest::Delete {
                         target: name.clone(),
                     },
@@ -376,6 +372,7 @@ mod tests {
             log_date_format: None,
             unified_logs: false,
             cron_restart: None,
+            schedule: None,
             stdout_log_override: None,
             stderr_log_override: None,
         }
@@ -451,6 +448,9 @@ mod tests {
             unified_logs: desired.unified_logs,
             cron_restart: None,
             next_cron_restart: None,
+            schedule: None,
+            next_run_at: None,
+            job_runs: Vec::new(),
             last_error: None,
         }
     }

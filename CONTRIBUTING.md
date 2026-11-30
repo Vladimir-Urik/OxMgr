@@ -62,19 +62,18 @@ cargo clippy --all-targets --all-features -- -D warnings
 
 ## End-to-End Tests
 
-The E2E suite is opt-in and skips by default unless `OXMGR_RUN_E2E=1` is set.
+The E2E tests start a real daemon, so they are marked `#[ignore]`: a plain `cargo test` lists them as ignored instead of running them. Run them with `--ignored`.
 
 Unix shells:
 
 ```bash
-OXMGR_RUN_E2E=1 cargo test --test e2e_cli -- --nocapture
+cargo test --test e2e_cli -- --ignored --nocapture
 ```
 
 PowerShell:
 
 ```powershell
-$env:OXMGR_RUN_E2E = "1"
-cargo test --test e2e_cli -- --nocapture --test-threads=1
+cargo test --test e2e_cli -- --ignored --nocapture --test-threads=1
 ```
 
 Use the E2E suite when touching daemon behavior, lifecycle management, CLI flows, or cross-process interactions.

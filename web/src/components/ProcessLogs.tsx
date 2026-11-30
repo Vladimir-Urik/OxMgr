@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { parseAnsi, stripAnsi } from "../ansi";
+import { readStored, writeStored } from "../format";
 import type { LogLine, ManagedProcess } from "../types";
 import type { LiveState } from "../useLive";
 import { SearchIcon } from "./Icons";
@@ -12,7 +13,7 @@ const WRAP_KEY = "oxmgr.logs.wrap";
 const PRETTY_KEY = "oxmgr.logs.prettyJson";
 
 function readBool(key: string, fallback: boolean): boolean {
-  const value = localStorage.getItem(key);
+  const value = readStored(key);
   return value === null ? fallback : value === "true";
 }
 
@@ -29,7 +30,7 @@ export function ProcessLogs({ process, followLogs }: Props) {
   const [follow, setFollow] = useState(() => readBool(FOLLOW_KEY, true));
   const [timestamps, setTimestamps] = useState(() => readBool(TIMESTAMPS_KEY, true));
   const [wrap, setWrap] = useState(() => readBool(WRAP_KEY, true));
-  const [prettyJson, setPrettyJson] = useState(() => readBool(PRETTY_KEY, true));
+  const [prettyJson, setPrettyJson] = useState(() => readBool(PRETTY_KEY, false));
   const [jsonOverride, setJsonOverride] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const box = useRef<HTMLDivElement>(null);
@@ -67,11 +68,11 @@ export function ProcessLogs({ process, followLogs }: Props) {
   const visible = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     // Match what is on screen, not the raw text with its colour codes.
-    return needle ? lines.filter((line) => stripAnsi(line.text).toLowerCase().includes(needle)) : lines;
+    return needle ? lines.filter((line) => analyse(line).lower.includes(needle)) : lines;
   }, [lines, filter]);
 
   const rendered = useMemo(
-    () => visible.map((line) => ({ line, json: tryParseJson(line.text) })),
+    () => visible.map((line) => ({ line, json: analyse(line).json })),
     [visible],
   );
 
@@ -159,7 +160,7 @@ function Check({
         checked={checked}
         onChange={(e) => {
           onChange(e.target.checked);
-          localStorage.setItem(storageKey, String(e.target.checked));
+          writeStored(storageKey, String(e.target.checked));
         }}
       />
       {label}
@@ -167,9 +168,26 @@ function Check({
   );
 }
 
+type Analysis = { lower: string; json: object | null };
+
+// Each line is analysed once: a new line used to re-run ANSI stripping and
+// JSON.parse over all 5000 kept lines. Lines are immutable objects, so the
+// cache entry goes away together with the line.
+const analysed = new WeakMap<LogLine, Analysis>();
+
+function analyse(line: LogLine): Analysis {
+  let result = analysed.get(line);
+  if (!result) {
+    const plain = stripAnsi(line.text);
+    result = { lower: plain.toLowerCase(), json: tryParseJson(plain) };
+    analysed.set(line, result);
+  }
+  return result;
+}
+
 /** Returns objects/arrays only, so plain text and JSON scalars keep their ANSI styling. */
-function tryParseJson(text: string): object | null {
-  const plain = stripAnsi(text).trim();
+function tryParseJson(plainText: string): object | null {
+  const plain = plainText.trim();
   if (!plain.startsWith("{") && !plain.startsWith("[")) return null;
   try {
     const value: unknown = JSON.parse(plain);

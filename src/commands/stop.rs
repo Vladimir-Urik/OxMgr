@@ -13,7 +13,7 @@ pub(crate) async fn run(config: &AppConfig, target: String) -> Result<()> {
 
             for name in targets {
                 let response = send_request(
-                    &config.daemon_addr,
+                    config,
                     &IpcRequest::Stop {
                         target: name.clone(),
                     },
@@ -41,7 +41,7 @@ pub(crate) async fn run(config: &AppConfig, target: String) -> Result<()> {
         }
     }
 
-    let response = send_request(&config.daemon_addr, &IpcRequest::Stop { target }).await?;
+    let response = send_request(config, &IpcRequest::Stop { target }).await?;
     let response = expect_ok(response)?;
     println!("{}", response.message);
 

@@ -7,7 +7,7 @@ use crate::ui;
 use super::common::expect_ok;
 
 pub(crate) async fn run(config: &AppConfig, target: String) -> Result<()> {
-    let response = send_request(&config.daemon_addr, &IpcRequest::Status { target }).await?;
+    let response = send_request(config, &IpcRequest::Status { target }).await?;
     let response = expect_ok(response)?;
 
     let process = response
@@ -75,6 +75,20 @@ pub(crate) async fn run(config: &AppConfig, target: String) -> Result<()> {
             "disabled".to_string()
         },
     );
+    if let Some(schedule) = process.schedule.as_deref() {
+        print_field("Schedule", schedule);
+        print_field("Next Run", ui::format_until(process.next_run_at));
+        if let Some(run) = process.job_runs.last() {
+            let outcome = if run.success { "ok" } else { "failed" };
+            let exit = run
+                .exit_code
+                .map_or_else(|| "-".to_string(), |code| code.to_string());
+            print_field(
+                "Last Run",
+                format!("{outcome}, exit {exit}, {}s", run.duration_secs),
+            );
+        }
+    }
     print_field("Policy", process.restart_policy.to_string());
     if let Some(namespace) = process.namespace.as_deref() {
         print_field("Namespace", namespace);

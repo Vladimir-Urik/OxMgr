@@ -570,7 +570,7 @@ impl Drop for TerminalGuard {
 }
 
 async fn fetch_processes(config: &AppConfig) -> Result<Vec<ManagedProcess>> {
-    let response = send_request(&config.daemon_addr, &IpcRequest::List).await?;
+    let response = send_request(config, &IpcRequest::List).await?;
     let response = expect_ok(response)?;
 
     let mut processes = response.processes;
@@ -619,7 +619,7 @@ fn selected_target(processes: &[&ManagedProcess], selected: usize) -> Option<Str
 
 async fn stop_selected(config: &AppConfig, target: Option<String>, state: &mut DashboardState) {
     if let Some(target) = target {
-        match send_request(&config.daemon_addr, &IpcRequest::Stop { target }).await {
+        match send_request(config, &IpcRequest::Stop { target }).await {
             Ok(response) => match expect_ok(response) {
                 Ok(ok) => state.set_info(ok.message),
                 Err(err) => state.set_error(err.to_string()),
@@ -631,7 +631,7 @@ async fn stop_selected(config: &AppConfig, target: Option<String>, state: &mut D
 
 async fn restart_selected(config: &AppConfig, target: Option<String>, state: &mut DashboardState) {
     if let Some(target) = target {
-        match send_request(&config.daemon_addr, &IpcRequest::Restart { target }).await {
+        match send_request(config, &IpcRequest::Restart { target }).await {
             Ok(response) => match expect_ok(response) {
                 Ok(ok) => state.set_info(ok.message),
                 Err(err) => state.set_error(err.to_string()),
@@ -643,7 +643,7 @@ async fn restart_selected(config: &AppConfig, target: Option<String>, state: &mu
 
 async fn delete_target(config: &AppConfig, target: &str, state: &mut DashboardState) {
     match send_request(
-        &config.daemon_addr,
+        config,
         &IpcRequest::Delete {
             target: target.to_string(),
         },
@@ -660,7 +660,7 @@ async fn delete_target(config: &AppConfig, target: &str, state: &mut DashboardSt
 
 async fn reload_selected(config: &AppConfig, target: Option<String>, state: &mut DashboardState) {
     if let Some(target) = target {
-        match send_request(&config.daemon_addr, &IpcRequest::Reload { target }).await {
+        match send_request(config, &IpcRequest::Reload { target }).await {
             Ok(response) => match expect_ok(response) {
                 Ok(ok) => state.set_info(ok.message),
                 Err(err) => state.set_error(err.to_string()),
@@ -673,7 +673,7 @@ async fn reload_selected(config: &AppConfig, target: Option<String>, state: &mut
 async fn pull_selected(config: &AppConfig, target: Option<String>, state: &mut DashboardState) {
     if let Some(target) = target {
         match send_request(
-            &config.daemon_addr,
+            config,
             &IpcRequest::Pull {
                 target: Some(target),
             },
@@ -691,7 +691,7 @@ async fn pull_selected(config: &AppConfig, target: Option<String>, state: &mut D
 
 async fn tail_selected(config: &AppConfig, target: Option<String>, state: &mut DashboardState) {
     if let Some(target) = target {
-        match send_request(&config.daemon_addr, &IpcRequest::Logs { target }).await {
+        match send_request(config, &IpcRequest::Logs { target }).await {
             Ok(response) => match expect_ok(response) {
                 Ok(ok) => {
                     if let Some(logs) = ok.logs {
@@ -753,7 +753,7 @@ async fn open_logs_selected(
 ) {
     if let Some(target) = target {
         match send_request(
-            &config.daemon_addr,
+            config,
             &IpcRequest::Logs {
                 target: target.clone(),
             },
@@ -905,12 +905,13 @@ async fn submit_create_form(config: &AppConfig, state: &mut DashboardState) {
         log_date_format: None,
         unified_logs: false,
         cron_restart: None,
+        schedule: None,
         stdout_log_override: None,
         stderr_log_override: None,
     };
 
     match send_request(
-        &config.daemon_addr,
+        config,
         &IpcRequest::Start {
             spec: Box::new(spec),
         },

@@ -142,7 +142,7 @@ pub(crate) async fn run(config: &AppConfig) -> Result<()> {
     };
 
     if daemon_addr_resolved {
-        match send_request(&config.daemon_addr, &IpcRequest::Ping).await {
+        match send_request(config, &IpcRequest::Ping).await {
             Ok(response) if response.ok => {
                 record(
                     DoctorStatus::Ok,
@@ -150,7 +150,7 @@ pub(crate) async fn run(config: &AppConfig) -> Result<()> {
                     "daemon responded".to_string(),
                 );
 
-                match send_request(&config.daemon_addr, &IpcRequest::List).await {
+                match send_request(config, &IpcRequest::List).await {
                     Ok(response) if response.ok => record(
                         DoctorStatus::Ok,
                         "daemon_list",
@@ -831,6 +831,9 @@ mod tests {
             unified_logs: false,
             cron_restart: None,
             next_cron_restart: None,
+            schedule: None,
+            next_run_at: None,
+            job_runs: Vec::new(),
             last_error: None,
         }
     }

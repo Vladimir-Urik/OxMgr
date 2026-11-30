@@ -77,6 +77,7 @@ pub fn health_value(health: &HealthStatus) -> String {
 pub fn style_status_cell(padded: &str, raw_status: &str) -> String {
     match raw_status {
         "running" => paint(padded, "1;32"),
+        "scheduled" => paint(padded, "1;36"),
         "restarting" => paint(padded, "1;33"),
         "stopped" => paint(padded, "2;37"),
         "crashed" | "errored" => paint(padded, "1;31"),
@@ -112,6 +113,7 @@ pub fn format_process_uptime(status: &ProcessStatus, started_at: Option<u64>) ->
 fn style_status_text(value: &str) -> String {
     match value {
         "running" => paint(value, "1;32"),
+        "scheduled" => paint(value, "1;36"),
         "restarting" => paint(value, "1;33"),
         "stopped" => paint(value, "2;37"),
         "crashed" | "errored" => paint(value, "1;31"),
@@ -125,6 +127,17 @@ fn style_health_text(value: &str) -> String {
         "unknown" => paint(value, "1;33"),
         "unhealthy" => paint(value, "1;31"),
         _ => value.to_string(),
+    }
+}
+
+/// "in 3h 12m" style label for a future epoch timestamp, `-` when unset.
+pub fn format_until(at: Option<u64>) -> String {
+    match at {
+        Some(at) => format!(
+            "in {}",
+            format_duration_compact(at.saturating_sub(now_epoch_secs()))
+        ),
+        None => "-".to_string(),
     }
 }
 

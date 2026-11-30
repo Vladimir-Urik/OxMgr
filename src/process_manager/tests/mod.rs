@@ -88,6 +88,9 @@ fn fixture_process() -> ManagedProcess {
         unified_logs: false,
         cron_restart: None,
         next_cron_restart: None,
+        schedule: None,
+        next_run_at: None,
+        job_runs: Vec::new(),
         last_error: None,
     }
 }
