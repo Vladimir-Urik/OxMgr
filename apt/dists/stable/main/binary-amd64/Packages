@@ -1,12 +1,12 @@
 Package: oxmgr
-Version: 0.6.0
+Version: 0.7.0
 Architecture: amd64
 Maintainer: Oxmgr Contributors <maintainers@example.com>
-Filename: pool/main/o/oxmgr/oxmgr_0.6.0_amd64.deb
-Size: 1886320
-MD5sum: e1a7eeba72b46de7b4191136d66e79c3
-SHA1: c791808a2d68e1d79b8c86fda808749585b2191a
-SHA256: 326506ee540f3230cbfe9fd7a3f1bb6a7282e8340daae068fda4632567f1b902
+Filename: pool/main/o/oxmgr/oxmgr_0.7.0_amd64.deb
+Size: 2586086
+MD5sum: 951ea6993c3216a0b86c2d9fd9994df0
+SHA1: 310583cd9bf34c2801fef545f5439702ad614b3d
+SHA256: a6b9390a1f93e6ebed54eda545a5653f4543f8c85de2f4b319bb6b239489661d
 Section: utils
 Priority: optional
 Description: Oxmgr lightweight process manager
