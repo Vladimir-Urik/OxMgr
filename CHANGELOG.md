@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.7.0
+## v0.7.0 - 2026-11-30
 
 ### Security
 
