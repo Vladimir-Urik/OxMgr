@@ -69,6 +69,11 @@ mod watch;
 
 /// Maximum number of stderr lines kept per process for crash diagnostics.
 const STDERR_TAIL_CAPACITY: usize = 30;
+/// How long the exit watcher waits for the stdout/stderr forwarders to read
+/// the rest of the pipes before it reports the exit. A descendant that
+/// inherited the pipes can keep them open after the root process died, so
+/// the wait is bounded.
+const LOG_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Forwards one pipe (stdout or stderr) to a log file and emits line events on
 /// the bus. When `stderr_buf` is provided, each stderr line is also pushed into
@@ -81,7 +86,8 @@ fn forward_log_pipe<R>(
     process_info: EventProcessInfo,
     is_stderr: bool,
     stderr_buf: Option<Arc<Mutex<VecDeque<String>>>>,
-) where
+) -> tokio::task::JoinHandle<()>
+where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
     tokio::spawn(async move {
@@ -130,7 +136,7 @@ fn forward_log_pipe<R>(
                 Err(_) => break,
             }
         }
-    });
+    })
 }
 
 /// Next time a cron expression fires after `from_time` (epoch seconds).
@@ -1500,8 +1506,9 @@ impl ProcessManager {
         self.stderr_buffers
             .insert(process.name.clone(), Arc::clone(&stderr_buf));
 
+        let mut log_forwarders = Vec::with_capacity(2);
         if let Some(stdout) = child.stdout.take() {
-            forward_log_pipe(
+            log_forwarders.push(forward_log_pipe(
                 stdout,
                 logs.stdout.clone(),
                 process.log_date_format.clone(),
@@ -1509,10 +1516,10 @@ impl ProcessManager {
                 process_info.clone(),
                 false,
                 None,
-            );
+            ));
         }
         if let Some(stderr) = child.stderr.take() {
-            forward_log_pipe(
+            log_forwarders.push(forward_log_pipe(
                 stderr,
                 logs.stderr.clone(),
                 process.log_date_format.clone(),
@@ -1520,7 +1527,7 @@ impl ProcessManager {
                 process_info,
                 true,
                 Some(stderr_buf),
-            );
+            ));
         }
         process.cgroup_path = None;
         if let Some(limits) = process.resource_limits.as_ref() {
@@ -1578,6 +1585,17 @@ impl ProcessManager {
             if let Some(job) = job {
                 job.reap_survivors(&event.name, survivor_grace).await;
             }
+
+            // The pipes can still hold the last lines the process wrote before
+            // it exited. Let the forwarders reach EOF first, so the exit event
+            // carries the complete stderr tail (stack traces are usually the
+            // very last lines) and every log:* event precedes it.
+            let _ = tokio::time::timeout(LOG_DRAIN_TIMEOUT, async {
+                for forwarder in log_forwarders {
+                    let _ = forwarder.await;
+                }
+            })
+            .await;
 
             let _ = tx.send(event);
         });

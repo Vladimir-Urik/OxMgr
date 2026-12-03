@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The stderr tail attached to `process:crashed`, `process:exited` and `job:finished` events, to crash notifications and to `last_error` could miss the last lines a process wrote before it exited, typically the stack trace: the exit was reported as soon as the process ended, while the stderr pipe was still being read (2 of 20 fast crashes lost their last line). The daemon now waits up to one second for the stdout and stderr pipes to be read to the end before it reports the exit, so the tail is complete and every `log:*` event of a process precedes its exit event. A descendant that keeps the pipes open delays the exit report by at most that second.
+
+### Documentation
+
+- `docs/ARCHITECTURE.md` describes the authenticated IPC protocol, the event socket, history and notifications, the dashboard and the log pipeline as they are in 0.7.
+
 ## v0.7.0 - 2026-11-30
 
 ### Security

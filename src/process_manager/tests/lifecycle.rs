@@ -374,3 +374,87 @@ async fn reload_process_replaces_pid_when_replacement_becomes_ready() {
         .await
         .expect("shutdown should cleanup reload fixture");
 }
+
+/// Regression: the exit event used to be sent as soon as `wait()` returned,
+/// racing the stderr forwarder, so the last lines (usually the stack trace)
+/// were sometimes missing from `stderr_tail` and `last_error`.
+#[cfg(unix)]
+#[tokio::test]
+async fn exit_event_waits_for_trailing_stderr_lines() {
+    for attempt in 0..20 {
+        let config = test_config(&format!("stderr-drain-{attempt}"));
+        let log_dir = config.log_dir.clone();
+        let (exit_tx, mut exit_rx) = unbounded_channel();
+        let mut manager =
+            ProcessManager::new(config, exit_tx).expect("failed to create test process manager");
+
+        let mut process = fixture_process();
+        process.command = "sh".to_string();
+        process.args = vec![
+            "-c".to_string(),
+            "echo first >&2; echo boom-trace >&2; exit 3".to_string(),
+        ];
+        process.restart_policy = RestartPolicy::Never;
+        process.stdout_log = log_dir.join("api.out.log");
+        process.stderr_log = log_dir.join("api.err.log");
+        let pid = manager
+            .spawn_child(&mut process)
+            .await
+            .expect("fixture should spawn");
+        process.pid = Some(pid);
+        manager.processes.insert(process.name.clone(), process);
+
+        let event = tokio::time::timeout(Duration::from_secs(5), exit_rx.recv())
+            .await
+            .expect("exit event should arrive")
+            .expect("exit channel should stay open");
+        assert_eq!(event.exit_code, Some(3));
+
+        assert_eq!(
+            manager.take_stderr_tail("api"),
+            vec!["first".to_string(), "boom-trace".to_string()],
+            "attempt {attempt}: the exit event must not overtake the last stderr lines"
+        );
+    }
+}
+
+/// A descendant that inherits the pipes must not delay the exit event for
+/// longer than the drain timeout.
+#[cfg(unix)]
+#[tokio::test]
+async fn exit_event_is_not_held_back_by_a_descendant_holding_the_pipes() {
+    let config = test_config("stderr-drain-descendant");
+    let log_dir = config.log_dir.clone();
+    let (exit_tx, mut exit_rx) = unbounded_channel();
+    let mut manager =
+        ProcessManager::new(config, exit_tx).expect("failed to create test process manager");
+
+    let mut process = fixture_process();
+    process.command = "sh".to_string();
+    process.args = vec!["-c".to_string(), "sleep 30 & exit 0".to_string()];
+    process.restart_policy = RestartPolicy::Never;
+    process.stdout_log = log_dir.join("api.out.log");
+    process.stderr_log = log_dir.join("api.err.log");
+    let pid = manager
+        .spawn_child(&mut process)
+        .await
+        .expect("fixture should spawn");
+
+    let started = std::time::Instant::now();
+    let event = tokio::time::timeout(Duration::from_secs(5), exit_rx.recv())
+        .await
+        .expect("exit event should arrive despite the open pipes")
+        .expect("exit channel should stay open");
+    assert_eq!(event.pid, pid);
+    assert!(
+        started.elapsed() < super::super::LOG_DRAIN_TIMEOUT + Duration::from_secs(2),
+        "exit event took {:?}",
+        started.elapsed()
+    );
+
+    // Kill the background sleeper (same process group as the fixture).
+    let _ = nix::sys::signal::killpg(
+        nix::unistd::Pid::from_raw(pid as i32),
+        nix::sys::signal::Signal::SIGKILL,
+    );
+}
