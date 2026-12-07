@@ -8,8 +8,8 @@
 
 # Oxmgr vs PM2 Benchmarks
 
-- Generated: 2026-11-09T13:59:13.799018+00:00
-- Host platform: linux (Linux 7.0.0-1019-azure)
+- Generated: 2026-12-07T17:08:30.810021+00:00
+- Host platform: linux (Linux 7.0.0-1020-azure)
 - Node.js: v20.20.2
 - pm2 command: `/opt/hostedtoolcache/node/20.20.2/x64/bin/pm2`
 - oxmgr binary: `/home/runner/work/OxMgr/OxMgr/target/release/oxmgr`
@@ -20,50 +20,50 @@ GitHub-hosted runners are noisy. Treat the numbers as trend signals, not absolut
 
 | Manager | boot median (ms) | boot p95 (ms) | daemon RSS median (KB) |
 | --- | ---: | ---: | ---: |
-| oxmgr | 101.0 | 102.2 | 6856.0 |
-| pm2 | 362.7 | 439.6 | 58156.0 |
+| oxmgr | 100.7 | 101.6 | 7904.0 |
+| pm2 | 387.7 | 388.4 | 58212.0 |
 
 ## Scale: Start, Settle, List, RSS
 
 | Processes | Manager | start median (ms) | settle median (ms) | list median (ms) | daemon RSS median (KB) |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 1 | oxmgr | 4.4 | 0.2 | 2.3 | 7584.0 |
-| 1 | pm2 | 173.2 | 175.5 | 122.1 | 67584.0 |
-| 25 | oxmgr | 190.5 | 0.6 | 3.6 | 8004.0 |
-| 25 | pm2 | 1351.5 | 230.6 | 185.5 | 121332.0 |
-| 100 | oxmgr | 816.2 | 1.5 | 3.2 | 10440.0 |
-| 100 | pm2 | 5366.3 | 339.5 | 271.5 | 167992.0 |
+| 1 | oxmgr | 4.5 | 0.1 | 2.8 | 8472.0 |
+| 1 | pm2 | 188.9 | 192.1 | 134.9 | 67068.0 |
+| 25 | oxmgr | 188.6 | 0.6 | 4.2 | 9380.0 |
+| 25 | pm2 | 1500.6 | 264.8 | 191.4 | 124460.0 |
+| 100 | oxmgr | 851.5 | 1.8 | 5.8 | 11796.0 |
+| 100 | pm2 | 5913.8 | 387.6 | 315.5 | 185892.0 |
 
 ## Single-App Lifecycle
 
 | Scenario | Manager | median (ms) | p95 (ms) |
 | --- | --- | ---: | ---: |
-| restart command | oxmgr | 206.4 | 207.4 |
-| restart command | pm2 | 257.6 | 269.8 |
-| restart -> pid visible | oxmgr | 206.8 | 208.6 |
-| restart -> pid visible | pm2 | 276.6 | 286.8 |
-| restart -> ready event emitted | oxmgr | 230.1 | 231.9 |
-| restart -> ready event emitted | pm2 | 355.3 | 369.2 |
-| restart -> ready event visible | oxmgr | 237.6 | 239.5 |
-| restart -> ready event visible | pm2 | 365.4 | 376.7 |
-| restart -> tcp ready | oxmgr | 239.3 | 241.2 |
-| restart -> tcp ready | pm2 | 366.4 | 377.6 |
-| crash -> pid visible | oxmgr | 3.7 | 5.4 |
-| crash -> pid visible | pm2 | 157.3 | 172.6 |
-| crash -> ready event emitted | oxmgr | 27.3 | 30.2 |
-| crash -> ready event emitted | pm2 | 130.4 | 143.3 |
-| crash -> ready event visible | oxmgr | 34.4 | 36.0 |
-| crash -> ready event visible | pm2 | 157.4 | 172.7 |
-| crash -> tcp ready | oxmgr | 36.0 | 37.6 |
-| crash -> tcp ready | pm2 | 158.4 | 173.8 |
+| restart command | oxmgr | 207.4 | 207.7 |
+| restart command | pm2 | 284.4 | 294.7 |
+| restart -> pid visible | oxmgr | 207.3 | 208.5 |
+| restart -> pid visible | pm2 | 318.5 | 328.9 |
+| restart -> ready event emitted | oxmgr | 231.4 | 233.1 |
+| restart -> ready event emitted | pm2 | 399.2 | 405.4 |
+| restart -> ready event visible | oxmgr | 238.2 | 239.5 |
+| restart -> ready event visible | pm2 | 402.5 | 411.8 |
+| restart -> tcp ready | oxmgr | 239.8 | 241.1 |
+| restart -> tcp ready | pm2 | 403.4 | 412.8 |
+| crash -> pid visible | oxmgr | 3.6 | 3.6 |
+| crash -> pid visible | pm2 | 177.5 | 188.9 |
+| crash -> ready event emitted | oxmgr | 26.6 | 29.9 |
+| crash -> ready event emitted | pm2 | 144.6 | 150.1 |
+| crash -> ready event visible | oxmgr | 34.2 | 34.4 |
+| crash -> ready event visible | pm2 | 177.6 | 189.0 |
+| crash -> tcp ready | oxmgr | 35.7 | 36.1 |
+| crash -> tcp ready | pm2 | 178.7 | 190.0 |
 
 ## Quick Read
 
-- Empty-daemon boot: oxmgr 3.59x lower vs pm2
-- Empty-daemon RSS: oxmgr 8.48x lower vs pm2
-- Restart command latency: oxmgr 1.25x lower vs pm2
-- Restart TCP-ready latency: oxmgr 1.53x lower vs pm2
-- Crash replacement PID visibility: oxmgr 42.76x lower vs pm2
-- Crash ready-event emitted latency: oxmgr 4.77x lower vs pm2
-- Crash TCP-ready latency: oxmgr 4.40x lower vs pm2
-- Daemon RSS at 100 processes: oxmgr 16.09x lower vs pm2
+- Empty-daemon boot: oxmgr 3.85x lower vs pm2
+- Empty-daemon RSS: oxmgr 7.36x lower vs pm2
+- Restart command latency: oxmgr 1.37x lower vs pm2
+- Restart TCP-ready latency: oxmgr 1.68x lower vs pm2
+- Crash replacement PID visibility: oxmgr 49.66x lower vs pm2
+- Crash ready-event emitted latency: oxmgr 5.43x lower vs pm2
+- Crash TCP-ready latency: oxmgr 5.00x lower vs pm2
+- Daemon RSS at 100 processes: oxmgr 15.76x lower vs pm2
