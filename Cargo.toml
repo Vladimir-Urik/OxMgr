@@ -49,7 +49,7 @@ ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 nix = { version = "0.32", features = ["signal", "process", "user", "hostname"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_System_JobObjects",
