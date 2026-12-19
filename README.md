@@ -56,7 +56,7 @@ same way, and existing PM2 `ecosystem.config.*` files work as they are.
 | **Role** | Process supervisor: daemon, CLI, terminal UI, web dashboard, foreground runtime for containers |
 | **Interfaces** | Authenticated IPC (CLI and SDKs), Unix event socket, HTTP API (Prometheus metrics, dashboard, pull webhooks) |
 | **Configuration** | CLI flags, declarative `oxfile.toml`, PM2 `ecosystem.config.{js,cjs,mjs,json}`, `.oxpkg` bundles |
-| **Distribution** | npm, Homebrew, Scoop, APT, AUR, Nix flake, signed GitHub Release binaries |
+| **Distribution** | npm, Homebrew, Scoop, APT, AUR, Nix (nixpkgs and flake), signed GitHub Release binaries |
 | **Current version** | `0.7.0` |
 | **Status** | Actively developed, pre-1.0; see [CHANGELOG.md](CHANGELOG.md) for breaking changes per release |
 
@@ -205,8 +205,19 @@ sudo apt install oxmgr
 
 ### Nix
 
-Until [NixOS/nixpkgs#588645](https://github.com/NixOS/nixpkgs/pull/588645) is merged, install or
-run Oxmgr from the included flake:
+Oxmgr is available in `nixpkgs` (`nixpkgs-unstable`):
+
+```bash
+nix run nixpkgs#oxmgr
+```
+
+```bash
+nix profile install nixpkgs#oxmgr
+```
+
+On NixOS or Home Manager, add `pkgs.oxmgr` to `environment.systemPackages` or `home.packages`.
+
+To build the latest `master` directly from the included flake instead:
 
 ```bash
 nix run github:Vladimir-Urik/OxMgr
@@ -226,8 +237,8 @@ Or add it to your `flake.nix`:
 }
 ```
 
-and add `inputs.oxmgr.packages.${pkgs.system}.default` to `environment.systemPackages` (NixOS) or
-`home.packages` (Home Manager).
+and add `inputs.oxmgr.packages.${pkgs.stdenv.hostPlatform.system}.default` to
+`environment.systemPackages` (NixOS) or `home.packages` (Home Manager).
 
 ### Release binaries
 

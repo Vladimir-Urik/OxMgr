@@ -68,6 +68,12 @@ sudo apt update
 sudo apt install oxmgr
 ```
 
+### Nix
+
+```bash
+nix profile install nixpkgs#oxmgr
+```
+
 ### Build from source
 
 ```bash
