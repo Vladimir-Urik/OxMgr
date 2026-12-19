@@ -9,6 +9,7 @@
 ### Documentation
 
 - `docs/ARCHITECTURE.md` describes the authenticated IPC protocol, the event socket, history and notifications, the dashboard and the log pipeline as they are in 0.7.
+- Updated Nix installation instructions in `README.md`, `docs/install.md`, and `packaging/npm/README.md` now that `oxmgr` is available in `nixpkgs` ([NixOS/nixpkgs#588645](https://github.com/NixOS/nixpkgs/pull/588645)).
 
 ## v0.7.0 - 2026-11-30
 
