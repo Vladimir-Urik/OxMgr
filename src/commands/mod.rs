@@ -22,6 +22,7 @@ mod start;
 mod startup;
 mod status;
 mod stop;
+mod systemd;
 mod ui;
 mod validate;
 

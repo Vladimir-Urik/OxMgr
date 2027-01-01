@@ -1,4 +1,3 @@
-use std::env;
 use std::fs;
 use std::path::Path;
 use std::process::Command as StdCommand;
@@ -7,6 +6,9 @@ use anyhow::{Context, Result};
 
 use crate::cli::{InitSystem, ServiceCommand};
 use crate::config::AppConfig;
+
+use super::common::current_uid_string;
+use super::systemd::{ensure_user_manager, systemctl_user};
 
 pub(crate) fn run(command: ServiceCommand, system: InitSystem, config: &AppConfig) -> Result<()> {
     let executable = std::env::current_exe().context("failed to resolve current executable")?;
@@ -48,6 +50,8 @@ fn install_systemd_service(executable: &Path) -> Result<()> {
     let service_path = home.join(".config/systemd/user/oxmgr.service");
     let service_content = render_systemd_service(executable);
 
+    ensure_user_manager()?;
+
     if let Some(parent) = service_path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create {}", parent.display()))?;
@@ -55,12 +59,8 @@ fn install_systemd_service(executable: &Path) -> Result<()> {
     fs::write(&service_path, service_content)
         .with_context(|| format!("failed to write {}", service_path.display()))?;
 
-    run_os_command("systemctl", &["--user", "daemon-reload"])?;
-    run_os_command("systemctl", &["--user", "enable", "--now", "oxmgr.service"])?;
-
-    if let Ok(user) = env::var("USER") {
-        let _ = run_os_command_allow_failure("loginctl", &["enable-linger", &user]);
-    }
+    run_command(systemctl_user().arg("daemon-reload"))?;
+    run_command(systemctl_user().args(["enable", "--now", "oxmgr.service"]))?;
 
     println!(
         "Installed systemd user service at {}",
@@ -73,23 +73,20 @@ fn uninstall_systemd_service() -> Result<()> {
     let home = dirs::home_dir().context("failed to determine home directory")?;
     let service_path = home.join(".config/systemd/user/oxmgr.service");
 
-    let _ = run_os_command_allow_failure(
-        "systemctl",
-        &["--user", "disable", "--now", "oxmgr.service"],
-    );
+    let _ = run_command_allow_failure(systemctl_user().args(["disable", "--now", "oxmgr.service"]));
     if service_path.exists() {
         fs::remove_file(&service_path)
             .with_context(|| format!("failed to remove {}", service_path.display()))?;
     }
-    let _ = run_os_command_allow_failure("systemctl", &["--user", "daemon-reload"]);
+    let _ = run_command_allow_failure(systemctl_user().arg("daemon-reload"));
 
     println!("Uninstalled systemd user service.");
     Ok(())
 }
 
 fn status_systemd_service() -> Result<()> {
-    let output = StdCommand::new("systemctl")
-        .args(["--user", "status", "oxmgr.service", "--no-pager"])
+    let output = systemctl_user()
+        .args(["status", "oxmgr.service", "--no-pager"])
         .output()
         .context("failed to run systemctl")?;
 
@@ -252,8 +249,16 @@ fn render_launchd_plist(executable: &Path, config: &AppConfig) -> String {
 }
 
 fn run_os_command(program: &str, args: &[&str]) -> Result<()> {
-    let output = StdCommand::new(program)
-        .args(args)
+    run_command(StdCommand::new(program).args(args))
+}
+
+fn run_os_command_allow_failure(program: &str, args: &[&str]) -> Result<()> {
+    run_command_allow_failure(StdCommand::new(program).args(args))
+}
+
+fn run_command(command: &mut StdCommand) -> Result<()> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let output = command
         .output()
         .with_context(|| format!("failed to run '{}'", program))?;
     if output.status.success() {
@@ -264,9 +269,9 @@ fn run_os_command(program: &str, args: &[&str]) -> Result<()> {
     }
 }
 
-fn run_os_command_allow_failure(program: &str, args: &[&str]) -> Result<()> {
-    let output = StdCommand::new(program)
-        .args(args)
+fn run_command_allow_failure(command: &mut StdCommand) -> Result<()> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let output = command
         .output()
         .with_context(|| format!("failed to run '{}'", program))?;
     if !output.status.success() {
@@ -274,16 +279,6 @@ fn run_os_command_allow_failure(program: &str, args: &[&str]) -> Result<()> {
         eprintln!("warning: command '{}' failed: {}", program, stderr.trim());
     }
     Ok(())
-}
-
-#[cfg(unix)]
-fn current_uid_string() -> String {
-    nix::unistd::Uid::effective().as_raw().to_string()
-}
-
-#[cfg(not(unix))]
-fn current_uid_string() -> String {
-    "0".to_string()
 }
 
 #[cfg(test)]

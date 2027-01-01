@@ -43,9 +43,10 @@ pub(crate) fn run(system: InitSystem, config: &AppConfig) -> Result<()> {
             println!("WantedBy=default.target");
             println!();
             println!("Then run:");
+            println!("loginctl enable-linger {}", user);
+            println!("export XDG_RUNTIME_DIR=/run/user/$(id -u)");
             println!("systemctl --user daemon-reload");
             println!("systemctl --user enable --now oxmgr.service");
-            println!("loginctl enable-linger {}", user);
         }
         InitSystem::Launchd => {
             let plist = dirs::home_dir()

@@ -5,6 +5,12 @@
 ### Fixed
 
 - The stderr tail attached to `process:crashed`, `process:exited` and `job:finished` events, to crash notifications and to `last_error` could miss the last lines a process wrote before it exited, typically the stack trace: the exit was reported as soon as the process ended, while the stderr pipe was still being read (2 of 20 fast crashes lost their last line). The daemon now waits up to one second for the stdout and stderr pipes to be read to the end before it reports the exit, so the tail is complete and every `log:*` event of a process precedes its exit event. A descendant that keeps the pipes open delays the exit report by at most that second.
+- The daemon that a CLI command starts on demand stayed in that command's terminal session and process group. Pressing Ctrl-C in the `oxmgr logs -f` that had started it shut the daemon and every managed process down, and closing the terminal or SSH connection killed the daemon and left the processes unsupervised, so nothing restarted them until the next `oxmgr` command. On Linux and macOS the daemon now runs in a session of its own ([#113](https://github.com/Vladimir-Urik/OxMgr/issues/113)).
+- `oxmgr service install` on Linux failed with `Failed to connect to user scope bus` when the user had no login session (after `su`, for example). It now enables lingering first, which starts the user's systemd manager, and sets `XDG_RUNTIME_DIR` itself when it is missing or belongs to another user; `service status`, `service uninstall` and `doctor` do the same. When lingering cannot be enabled, the error names the command to run ([#113](https://github.com/Vladimir-Urik/OxMgr/issues/113)).
+
+### Changed
+
+- Updated `windows-sys` to `0.101`, which needs the `Win32_System_Threading` feature for the job object types.
 
 ### Documentation
 

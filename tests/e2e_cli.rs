@@ -42,23 +42,8 @@ impl TestEnv {
         self
     }
 
-    fn run(&self, args: &[&str]) -> Output {
-        self.run_with(args, None)
-    }
-
-    fn run_in_dir(&self, args: &[&str], cwd: &Path) -> Output {
-        self.run_with(args, Some(cwd))
-    }
-
-    fn run_with(&self, args: &[&str], cwd: Option<&Path>) -> Output {
-        let bin = env!("CARGO_BIN_EXE_oxmgr");
-        let command_id = COMMAND_SEQ.fetch_add(1, Ordering::Relaxed);
-        let stdout_path = self.home.join(format!("cmd-{command_id}.stdout.log"));
-        let stderr_path = self.home.join(format!("cmd-{command_id}.stderr.log"));
-        let stdout_file = fs::File::create(&stdout_path).expect("failed to create stdout capture");
-        let stderr_file = fs::File::create(&stderr_path).expect("failed to create stderr capture");
-
-        let mut command = Command::new(bin);
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_oxmgr"));
         command
             .args(args)
             .env("OXMGR_HOME", &self.home)
@@ -70,7 +55,27 @@ impl TestEnv {
             .env_remove("OXMGR_DASHBOARD")
             .env_remove("OXMGR_DASHBOARD_USER")
             .env_remove("OXMGR_DASHBOARD_PASS")
-            .envs(self.extra_env.iter().map(|(k, v)| (k, v)))
+            .envs(self.extra_env.iter().map(|(k, v)| (k, v)));
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.run_with(args, None)
+    }
+
+    fn run_in_dir(&self, args: &[&str], cwd: &Path) -> Output {
+        self.run_with(args, Some(cwd))
+    }
+
+    fn run_with(&self, args: &[&str], cwd: Option<&Path>) -> Output {
+        let command_id = COMMAND_SEQ.fetch_add(1, Ordering::Relaxed);
+        let stdout_path = self.home.join(format!("cmd-{command_id}.stdout.log"));
+        let stderr_path = self.home.join(format!("cmd-{command_id}.stderr.log"));
+        let stdout_file = fs::File::create(&stdout_path).expect("failed to create stdout capture");
+        let stderr_file = fs::File::create(&stderr_path).expect("failed to create stderr capture");
+
+        let mut command = self.command(args);
+        command
             .stdout(Stdio::from(stdout_file))
             .stderr(Stdio::from(stderr_file));
         if let Some(cwd) = cwd {
@@ -391,6 +396,45 @@ fn e2e_process_lifecycle() {
         "delete failed: {}",
         String::from_utf8_lossy(&delete.stderr)
     );
+}
+
+/// Ctrl-C and a closing terminal signal the whole foreground process group of
+/// the CLI command that happened to start the daemon.
+#[test]
+#[ignore = "end-to-end: spawns a real daemon; run with `cargo test --test e2e_cli -- --ignored`"]
+#[serial]
+#[cfg(unix)]
+fn e2e_daemon_survives_signals_to_the_cli_process_group() {
+    use nix::sys::signal::{killpg, Signal};
+    use nix::unistd::Pid;
+    use std::os::unix::process::CommandExt;
+
+    for signal in [Signal::SIGINT, Signal::SIGHUP] {
+        let env = TestEnv::new("detached");
+        let mut start = env
+            .command(&["start", &sleep_command(60), "--name", "detached"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .expect("failed to spawn oxmgr start");
+        let group = Pid::from_raw(start.id() as i32);
+        assert!(start.wait().expect("failed to wait for start").success());
+        let pid = wait_for_pid(&env, "detached", Duration::from_secs(10));
+        assert!(pid.is_some(), "process did not start");
+
+        // Fails with ESRCH when, as intended, nothing is left in the group.
+        let _ = killpg(group, signal);
+        sleep(Duration::from_secs(1));
+
+        let daemon_alive = std::net::TcpStream::connect(&env.daemon_addr).is_ok();
+        let pid_after = wait_for_pid(&env, "detached", Duration::from_secs(10));
+        let _ = env.run(&["delete", "detached"]);
+        let _ = env.run(&["daemon", "stop"]);
+
+        assert!(daemon_alive, "{signal} to the CLI's group ended the daemon");
+        assert_eq!(pid, pid_after, "{signal} restarted the managed process");
+    }
 }
 
 #[test]

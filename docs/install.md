@@ -127,6 +127,11 @@ oxmgr service uninstall --system auto
 - `launchd` on macOS
 - `task-scheduler` on Windows
 
+On Linux the service belongs to your user. `oxmgr service install` enables lingering
+(`loginctl enable-linger`), so it starts at boot and keeps running after you log out, and it also
+works without a login session of that user (after `su`, for example). If it may not enable
+lingering itself, it prints the `sudo loginctl enable-linger <uid>` command to run first.
+
 ## Verify Runtime
 
 ```bash

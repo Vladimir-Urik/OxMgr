@@ -46,7 +46,7 @@
 
 Oxmgr keeps your services running. A small per-user daemon starts processes, restarts them by
 policy, runs health checks, rotates logs, collects CPU and memory metrics and runs cron-scheduled
-jobs; the `oxmgr` CLI, a terminal UI, an optional web dashboard and typed SDKs talk to it. It is
+jobs; the `oxmgr` CLI, a terminal UI, an optional web dashboard and a typed Rust SDK talk to it. It is
 language-agnostic: Node.js, Python, Go, Rust binaries and plain shell commands are all managed the
 same way, and existing PM2 `ecosystem.config.*` files work as they are.
 
@@ -54,7 +54,7 @@ same way, and existing PM2 `ecosystem.config.*` files work as they are.
 | --- | --- |
 | **Audience** | Developers and operators who run services on servers, VMs, containers or their own machine |
 | **Role** | Process supervisor: daemon, CLI, terminal UI, web dashboard, foreground runtime for containers |
-| **Interfaces** | Authenticated IPC (CLI and SDKs), Unix event socket, HTTP API (Prometheus metrics, dashboard, pull webhooks) |
+| **Interfaces** | Authenticated IPC (CLI and the Rust SDK), Unix event socket, HTTP API (Prometheus metrics, dashboard, pull webhooks) |
 | **Configuration** | CLI flags, declarative `oxfile.toml`, PM2 `ecosystem.config.{js,cjs,mjs,json}`, `.oxpkg` bundles |
 | **Distribution** | npm, Homebrew, Scoop, APT, AUR, Nix flake, signed GitHub Release binaries |
 | **Current version** | `0.7.0` |
@@ -120,7 +120,7 @@ Latest published benchmark snapshots: [BENCHMARK.md](BENCHMARK.md) and
 ```mermaid
 flowchart LR
     CLI["oxmgr CLI / TUI"] -- "authenticated IPC<br/>TCP 127.0.0.1" --> Daemon
-    SDK["oxmgr SDKs<br/>(Rust, TypeScript)"] -- "authenticated IPC" --> Daemon
+    SDK["oxmgr-sdk<br/>(Rust)"] -- "authenticated IPC" --> Daemon
     SDK -- "events.sock" --> Bus
     Browser["Web dashboard"] -- "HTTP + WebSocket<br/>OXMGR_API_ADDR" --> Api
     Prometheus["Prometheus"] -- "/metrics" --> Api
@@ -360,8 +360,7 @@ rewritten on day one. `oxmgr convert` turns an ecosystem file into an oxfile whe
 
 | Integration | Use it for |
 | --- | --- |
-| [`oxmgr-sdk`](https://github.com/Vladimir-Urik/oxmgr-sdk-rs) (Rust crate) | Typed async client: every command, the live event stream, the HTTP API |
-| [`oxmgr-sdk`](https://github.com/Vladimir-Urik/oxmgr-sdk-js) (npm package) | The same for Node.js and TypeScript |
+| [`oxmgr-sdk`](https://crates.io/crates/oxmgr-sdk) (Rust crate, [docs](https://docs.rs/oxmgr-sdk), [source](https://github.com/Vladimir-Urik/oxmgr-sdk-rs)) | Typed async client: every command, the live event stream, the HTTP API |
 | `oxmgr events --json` | Line-delimited JSON events for scripts |
 | `GET /metrics` | Prometheus scraping, see [docs/PULL_WEBHOOK.md](docs/PULL_WEBHOOK.md) |
 | `POST /pull/<name>` | Git deploy webhooks with a per-process secret |
@@ -460,8 +459,7 @@ cargo build --release
 - **One coherent change per pull request**, with tests for behaviour changes and docs updated when
   flags, commands, config formats or workflows change.
 - **The IPC protocol, event format and process records are a contract** for the CLI, the dashboard
-  and the SDKs. A change there needs a CHANGELOG entry and matching updates in `oxmgr-sdk-rs` and
-  `oxmgr-sdk-js`.
+  and the SDK. A change there needs a CHANGELOG entry and matching updates in `oxmgr-sdk-rs`.
 - **Never leak secrets.** Process records leaving the daemon go through `redacted_for_transport`;
   keep it that way for new fields that can hold secrets.
 
@@ -530,7 +528,7 @@ Details are in [docs/RELEASE.md](docs/RELEASE.md).
   and a cap on concurrent handshakes.
 - **Dashboard.** Off by default, loopback only without credentials, constant-time credential
   checks, throttled sign-in, `HttpOnly` session cookie, CSRF and cross-site WebSocket protection.
-- **No secrets in transit.** Process records sent to the CLI, the dashboard and the SDKs never
+- **No secrets in transit.** Process records sent to the CLI, the dashboard and the SDK never
   contain environment variables or pull webhook secrets.
 - **Signed releases.** Release assets ship with `SHA256SUMS` and signatures; the APT repository is
   signed.
@@ -555,8 +553,7 @@ public issue.
 
 | Repository | Relationship |
 | --- | --- |
-| `Vladimir-Urik/oxmgr-sdk-rs` | Rust SDK for the daemon |
-| `Vladimir-Urik/oxmgr-sdk-js` | TypeScript / Node.js SDK for the daemon |
+| [`Vladimir-Urik/oxmgr-sdk-rs`](https://github.com/Vladimir-Urik/oxmgr-sdk-rs) | Rust SDK for the daemon, published as [`oxmgr-sdk`](https://crates.io/crates/oxmgr-sdk) |
 | `empellio/homebrew-tap` | Homebrew formula, updated on every release |
 | `empellio/scoop-bucket` | Scoop manifest, updated on every release |
 

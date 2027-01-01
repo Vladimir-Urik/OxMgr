@@ -15,6 +15,16 @@ pub(crate) fn expect_ok(response: IpcResponse) -> Result<IpcResponse> {
     }
 }
 
+#[cfg(unix)]
+pub(super) fn current_uid_string() -> String {
+    nix::unistd::Uid::effective().as_raw().to_string()
+}
+
+#[cfg(not(unix))]
+pub(super) fn current_uid_string() -> String {
+    "0".to_string()
+}
+
 const CONFIG_EXTENSIONS: &[&str] = &["toml", "js", "cjs", "mjs", "json"];
 
 fn looks_like_config_target(target: &str) -> bool {

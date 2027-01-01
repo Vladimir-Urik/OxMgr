@@ -123,7 +123,7 @@ pub async fn run_foreground(config: AppConfig) -> Result<()> {
         });
     }
 
-    let mut restart_sleep = Box::pin(sleep_until(restart_sleep_deadline(
+    let mut restart_sleep = std::pin::pin!(sleep_until(restart_sleep_deadline(
         manager.next_scheduled_restart_at(),
         TokioInstant::now(),
     )));
@@ -255,7 +255,23 @@ pub async fn ensure_daemon_running(config: &AppConfig) -> Result<()> {
     let executable = env::current_exe().context("failed to locate current executable")?;
     let log_path = config.log_dir.join(DAEMON_LOG_FILE);
     let (stdout, stderr, log_offset) = open_daemon_log(&log_path)?;
-    let mut child = Command::new(executable)
+    let mut command = Command::new(executable);
+    #[cfg(unix)]
+    {
+        // A session of its own: in the CLI's process group the daemon would get
+        // the Ctrl-C meant for `oxmgr logs -f`, and the SIGHUP of a closed
+        // terminal or SSH connection.
+        unsafe {
+            command.pre_exec(|| {
+                if nix::libc::setsid() == -1 {
+                    Err(std::io::Error::last_os_error())
+                } else {
+                    Ok(())
+                }
+            });
+        }
+    }
+    let mut child = command
         .arg("daemon")
         .arg("run")
         .stdin(Stdio::null())

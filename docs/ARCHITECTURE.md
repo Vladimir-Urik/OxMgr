@@ -19,7 +19,7 @@ architecture.
 ```mermaid
 flowchart LR
     CLI["oxmgr CLI / TUI"] -- "authenticated IPC" --> IPC
-    SDK["Rust and TypeScript SDKs"] -- "authenticated IPC" --> IPC
+    SDK["Rust SDK (oxmgr-sdk)"] -- "authenticated IPC" --> IPC
     SDK -- "events.sock" --> Socket
     Browser["Web dashboard"] -- "HTTP + WebSocket" --> HTTP
     Scraper["Prometheus, Git webhooks"] -- "HTTP" --> HTTP
@@ -70,9 +70,9 @@ Runs the foreground daemon event loop. The daemon listens on:
 
 | Listener | Address | Purpose |
 | --- | --- | --- |
-| IPC | TCP `OXMGR_DAEMON_ADDR` (`127.0.0.1:<port derived from the user id>`) | Authenticated requests from the CLI and the SDKs |
+| IPC | TCP `OXMGR_DAEMON_ADDR` (`127.0.0.1:<port derived from the user id>`) | Authenticated requests from the CLI and the Rust SDK |
 | HTTP API | TCP `OXMGR_API_ADDR` | Prometheus `/metrics`, authenticated `/pull/<name>` webhooks and, with `OXMGR_DASHBOARD=1`, the web dashboard (`src/daemon/dashboard.rs`, `src/daemon/http.rs`) |
-| Event socket | Unix socket `<OXMGR_HOME>/events.sock` (mode `0600`, Unix only) | Live event stream for `oxmgr events` and the SDKs |
+| Event socket | Unix socket `<OXMGR_HOME>/events.sock` (mode `0600`, Unix only) | Live event stream for `oxmgr events` and the Rust SDK |
 
 At most 64 IPC clients can be in the handshake phase at once, and the handshake and request must
 arrive within 10 seconds. Read-only requests (`ping`, `list`, `status`, `logs`) are answered from a
@@ -120,7 +120,7 @@ Defines the shared domain model:
 - restart, status, health and desired-state enums
 
 These types are shared by the CLI, daemon, storage layer, importers and the IPC protocol, and they
-are the wire contract of the Rust and TypeScript SDKs.
+are the wire contract of the Rust SDK.
 
 ### `src/events.rs`, `src/history.rs`, `src/notify.rs`
 
@@ -228,8 +228,8 @@ hijacking.
 | Dashboard API | `src/daemon/http.rs`, `src/daemon/dashboard.rs` and the app in `web/` |
 
 The IPC requests and responses, `ManagedProcess`, `StartProcessSpec` and the event format are a
-contract for the CLI, the dashboard and the SDKs (`Vladimir-Urik/oxmgr-sdk-rs`,
-`Vladimir-Urik/oxmgr-sdk-js`). A change there needs a CHANGELOG entry and matching SDK updates.
+contract for the CLI, the dashboard and the Rust SDK ([`oxmgr-sdk`](https://crates.io/crates/oxmgr-sdk),
+`Vladimir-Urik/oxmgr-sdk-rs`). A change there needs a CHANGELOG entry and a matching SDK update.
 
 Keep source-level rustdoc and user-facing docs in sync when changing behaviour, flags or
 configuration semantics.

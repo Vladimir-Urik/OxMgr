@@ -16,6 +16,9 @@ use crate::ipc::{send_request, IpcRequest};
 use crate::process::ManagedProcess;
 use crate::storage::PersistedState;
 
+use super::common::current_uid_string;
+use super::systemd::systemctl_user;
+
 const NETWORK_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -432,7 +435,7 @@ fn inspect_service_definition(system: InitSystem) -> (DoctorStatus, String) {
 fn inspect_service_runtime(system: InitSystem) -> (DoctorStatus, String) {
     match system {
         InitSystem::Systemd => {
-            match run_command_capture("systemctl", &["--user", "is-active", "oxmgr.service"]) {
+            match capture(systemctl_user().args(["is-active", "oxmgr.service"])) {
                 CommandCapture::Success(detail) => (
                     DoctorStatus::Ok,
                     format!("systemd user service active ({detail})"),
@@ -641,7 +644,11 @@ enum CommandCapture {
 }
 
 fn run_command_capture(program: &str, args: &[&str]) -> CommandCapture {
-    match StdCommand::new(program).args(args).output() {
+    capture(StdCommand::new(program).args(args))
+}
+
+fn capture(command: &mut StdCommand) -> CommandCapture {
+    match command.output() {
         Ok(output) if output.status.success() => {
             CommandCapture::Success(compact_command_output(&output.stdout, &output.stderr))
         }
@@ -666,16 +673,6 @@ fn compact_command_output(stdout: &[u8], stderr: &[u8]) -> String {
     } else {
         text.lines().next().unwrap_or(text).trim().to_string()
     }
-}
-
-#[cfg(unix)]
-fn current_uid_string() -> String {
-    nix::unistd::Uid::effective().as_raw().to_string()
-}
-
-#[cfg(not(unix))]
-fn current_uid_string() -> String {
-    "0".to_string()
 }
 
 #[cfg(test)]
