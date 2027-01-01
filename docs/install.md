@@ -66,10 +66,35 @@ If you previously added the repository with `[trusted=yes]`, `apt update` warns 
 
 ### Nix
 
-Until [NixOS/nixpkgs#588645](https://github.com/NixOS/nixpkgs/pull/588645) is merged into nixpkgs, you can install or run Oxmgr using the included flake:
+Oxmgr is available in `nixpkgs` (`nixpkgs-unstable`):
 
 ```bash
-# Either run it directly without installing
+# Run directly without installing
+nix run nixpkgs#oxmgr
+
+# Or open a temporary shell with oxmgr
+nix-shell -p oxmgr
+
+# Install to your user profile
+nix profile install nixpkgs#oxmgr
+```
+
+Declaratively on NixOS (`configuration.nix`):
+
+```nix
+environment.systemPackages = [ pkgs.oxmgr ];
+```
+
+or with Home Manager (`home.nix`):
+
+```nix
+home.packages = [ pkgs.oxmgr ];
+```
+
+To build the latest `master` directly from the included flake instead:
+
+```bash
+# Run directly without installing
 nix run github:Vladimir-Urik/OxMgr
 
 # Install to your user profile
@@ -86,7 +111,7 @@ Or add it to your `flake.nix`:
 }
 ```
 
-and add `inputs.oxmgr.packages.${pkgs.system}.default` to `environment.systemPackages` (NixOS) or `home.packages` (Home Manager).
+and add `inputs.oxmgr.packages.${pkgs.stdenv.hostPlatform.system}.default` to `environment.systemPackages` (NixOS) or `home.packages` (Home Manager).
 
 ## Install From Source
 
